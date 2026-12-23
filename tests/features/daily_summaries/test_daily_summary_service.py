@@ -669,3 +669,28 @@ async def test_calculate_day_opens_session_and_runs_sync(mocker):
     await daily_summary_service.calculate_day(1, date(2026, 5, 10), refresh_excess=True, allow_closed=False)
     assert fake_session.sync_session.info["skip_daily_summary_tracking"] is True
     calc_in_sess.assert_called_once_with("sync_db", 1, date(2026, 5, 10), True, False, False)
+
+
+@pytest.mark.parametrize(("status", "approved", "expected"), [
+    (AdjustmentStatus.APPROVED, None, 60),
+    (AdjustmentStatus.APPROVED, 0, 0),
+    (AdjustmentStatus.APPROVED, 25, 25),
+    (AdjustmentStatus.REJECTED, None, 0),
+    (AdjustmentStatus.REJECTED, 25, 0),
+])
+def test_invalidated_excess_audit_records_id_and_minutes(status, approved, expected):
+    adjustment = AdjustmentRequest(
+        id=42, user_id=7, target_date=date(2026, 5, 10), adjustment_type=AdjustmentType.DAILY_EXCESS,
+        status=status, amount_minutes=60, approved_amount_minutes=approved,
+    )
+    session = MagicMock(spec=Session)
+
+    DailySummaryService._audit_invalidated_excess(session, [adjustment], 90, "SCHEDULE_CHANGED")
+
+    audit = session.add.call_args.args[0]
+    assert (audit.action, audit.entity_id) == ("INVALIDATE_DAILY_EXCESS", 42)
+    assert audit.old_data == {
+        "user_id": 7, "target_date": "2026-05-10", "status": status.value,
+        "excess_minutes": 60, "authorized_excess_minutes": expected,
+    }
+    assert audit.new_data == {"reason": "SCHEDULE_CHANGED", "recalculated_minutes": 90}
