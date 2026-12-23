@@ -92,7 +92,8 @@ class AsyncTimeRecordRepository(AsyncBaseRepository[TimeRecord, TimeRecordCreate
                 TimeRecord.user_id == user_id,
                 TimeRecord.is_ignored == False,
             )
-            .order_by(desc(TimeRecord.record_datetime))
+            .order_by(desc(TimeRecord.record_datetime), desc(TimeRecord.id))
+            .limit(1)
         )
         result = await db.scalars(stmt)
         return result.first()
