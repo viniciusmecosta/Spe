@@ -1,5 +1,6 @@
 import logging
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,9 @@ def init_db(db: Session) -> None:
     username = settings.FIRST_SUPERUSER
     password = settings.FIRST_SUPERUSER_PASSWORD
     if not username.strip() and not password.strip():
+        if db.scalar(select(User.id).where(User.role == UserRole.MAINTAINER, User.is_active.is_(True)).limit(1)):
+            logger.info("Active maintainer already exists. Skipping creation.")
+            return
         raise ValueError("FIRST_SUPERUSER e FIRST_SUPERUSER_PASSWORD são necessários para criar o mantenedor inicial")
     if not username.strip() or not password.strip():
         raise ValueError("FIRST_SUPERUSER e FIRST_SUPERUSER_PASSWORD devem ser informados juntos")

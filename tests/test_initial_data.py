@@ -5,7 +5,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import pytest
 from app.database import models as _models
+from app.features.users.user_models import User
 from app.initial_data import init_db, main
+from app.shared.enums import UserRole
 
 
 def test_init_db_creates_user(db_session):
@@ -19,6 +21,15 @@ def test_init_db_requires_credentials_for_initial_maintainer(monkeypatch, db_ses
     monkeypatch.setattr("app.initial_data.settings.FIRST_SUPERUSER_PASSWORD", "")
     with pytest.raises(ValueError, match="FIRST_SUPERUSER"):
         init_db(db_session)
+
+
+def test_init_db_skips_empty_credentials_when_maintainer_exists(monkeypatch, db_session):
+    monkeypatch.setattr("app.initial_data.settings.FIRST_SUPERUSER", "")
+    monkeypatch.setattr("app.initial_data.settings.FIRST_SUPERUSER_PASSWORD", "")
+    db_session.add(User(username="root", name="Root", password_hash="x", role=UserRole.MAINTAINER, is_active=True))
+    db_session.commit()
+    init_db(db_session)
+    assert db_session.query(User).count() == 1
 
 
 @pytest.mark.parametrize("username,password", [("admin", ""), ("", "password")])
