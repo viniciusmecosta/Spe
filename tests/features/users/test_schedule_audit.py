@@ -73,7 +73,7 @@ def test_schedule_audit_handles_dict_inputs_and_edge_cases():
     assert "Funcionário #2: Segunda: 09:00 às não informado" in res["schedule_summary"]
 
 
-async def test_schedule_lock_and_service_edge_branches(async_db_mock, db_session_mock, mocker):
+async def test_schedule_lock_and_service_edge_branches(async_db_mock, mocker):
     from datetime import datetime
     from unittest.mock import AsyncMock, MagicMock
 
@@ -84,10 +84,7 @@ async def test_schedule_lock_and_service_edge_branches(async_db_mock, db_session
     from app.features.adjustments.adjustment_exceptions import ExcessApprovalLimitError
     from app.features.adjustments.adjustment_schemas import AdjustmentWaiverCreate
     from app.features.adjustments.adjustment_service import AdjustmentService
-    from app.features.payroll.payroll_repository import (
-        async_payroll_repository,
-        payroll_repository,
-    )
+    from app.features.payroll.payroll_repository import async_payroll_repository
     from app.features.system.audit_service import audit_service
     from app.features.system.routine_orchestrator import RoutineOrchestrator
     from app.features.time_records.time_record_schemas import normalize_input_datetime
@@ -130,10 +127,6 @@ async def test_schedule_lock_and_service_edge_branches(async_db_mock, db_session
     mocker.patch.object(orchestrator, "_already_delivered", new_callable=AsyncMock, return_value=True)
     assert await orchestrator._enqueue_routine("DAILY_REPORT", scheduled=True) is None
 
-    db_session_mock.scalars.return_value.first.return_value = None
-    assert payroll_repository.get_first_closed_in_range(
-        db_session_mock, date(2026, 1, 1), date(2026, 1, 31)
-    ) is None
     async_db_mock.scalars.return_value = SimpleNamespace(first=lambda: None)
     assert await async_payroll_repository.get_first_closed_in_range(
         async_db_mock, date(2026, 1, 1), date(2026, 1, 31)

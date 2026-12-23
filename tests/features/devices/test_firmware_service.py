@@ -76,7 +76,7 @@ async def test_upload_firmware_invalid_file_extension(firmware_service, async_db
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_upload_firmware_version_not_greater(mock_repo, firmware_service, async_db_mock, mock_upload_file):
     latest_fw = Firmware(id=1, version="v1.1.0")
     mock_repo.get_latest = AsyncMock(return_value=latest_fw)
@@ -99,7 +99,7 @@ async def test_upload_firmware_latest_invalid_version(mocker, firmware_service, 
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_upload_firmware_version_exists(mock_repo, firmware_service, async_db_mock, mock_upload_file):
     mock_repo.get_latest = AsyncMock(return_value=None)
     mock_repo.get_by_version = AsyncMock(return_value=Firmware(id=1, version="v1.0.0"))
@@ -120,7 +120,7 @@ async def test_update_firmware_file_invalid_extension(firmware_service, async_db
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_update_firmware_file_not_found(mock_repo, firmware_service, async_db_mock, mock_upload_file):
     mock_repo.get_by_version = AsyncMock(return_value=None)
     with pytest.raises(FirmwareNotFoundError) as exc:
@@ -173,7 +173,7 @@ async def test_firmware_oversized_upload_never_creates_record(mocker, firmware_s
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_get_latest_firmware_not_found(mock_repo, firmware_service, async_db_mock):
     mock_repo.get_latest = AsyncMock(return_value=None)
     with pytest.raises(NoFirmwareAvailableError) as exc:
@@ -183,7 +183,7 @@ async def test_get_latest_firmware_not_found(mock_repo, firmware_service, async_
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_get_latest_firmware_success(mock_repo, firmware_service, async_db_mock):
     latest_fw = Firmware(id=1, version="v1.0.0")
     mock_repo.get_latest = AsyncMock(return_value=latest_fw)
@@ -192,7 +192,7 @@ async def test_get_latest_firmware_success(mock_repo, firmware_service, async_db
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_get_all_firmwares(mock_repo, firmware_service, async_db_mock):
     fw_list = [Firmware(id=1, version="v1.0.0")]
     mock_repo.get_all = AsyncMock(return_value=fw_list)
@@ -201,7 +201,7 @@ async def test_get_all_firmwares(mock_repo, firmware_service, async_db_mock):
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 async def test_get_firmware_file_not_found_db(mock_repo, firmware_service, async_db_mock):
     mock_repo.get_by_version = AsyncMock(return_value=None)
     with pytest.raises(FirmwareNotFoundError) as exc:
@@ -211,7 +211,7 @@ async def test_get_firmware_file_not_found_db(mock_repo, firmware_service, async
 
 
 @pytest.mark.asyncio
-@patch("app.features.devices.firmware_service.async_firmware_repository")
+@patch("app.features.devices.firmware_service.async_firmware_repository", new_callable=AsyncMock)
 @patch("os.path.exists", return_value=False)
 async def test_get_firmware_file_not_found_fs(mock_exists, mock_repo, firmware_service, async_db_mock):
     mock_repo.get_by_version = AsyncMock(return_value=Firmware(id=1, version="v1.0.0", file_path="rel/path"))

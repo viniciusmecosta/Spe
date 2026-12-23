@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.system.system_repository import (
     AsyncRoutineLogRepository,
     async_routine_log_repository,
-    routine_log_repository,
 )
 from app.shared import deps
 
@@ -38,12 +37,7 @@ class RoutineLogService:
     ):
         session = db if db is not None else self.db
         assert session is not None
-        if hasattr(session, "sync_session"):
-            return await self.repo.get_logs(
-                session, routine_type=routine_type, status=status, start_date=start_date, end_date=end_date,
-                order_by=order_by, skip=skip, limit=limit
-            )
-        return routine_log_repository.get_logs(
+        return await self.repo.get_logs(
             session, routine_type=routine_type, status=status, start_date=start_date, end_date=end_date,
             order_by=order_by, skip=skip, limit=limit
         )

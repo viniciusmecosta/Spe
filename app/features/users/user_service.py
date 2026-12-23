@@ -1,15 +1,20 @@
+import asyncio
 from typing import Annotated, Any
 
 from fastapi import Depends
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import verify_password
 from app.database.session import get_async_db
 from app.database.unit_of_work import transactional
 from app.features.system.audit_service import audit_service, serialize_model
 from app.features.users.user_authorization import UserAuthorizationPolicy
 from app.features.users.user_biometric_service import UserBiometricService
-from app.features.users.user_exceptions import UserNotFoundError
+from app.features.users.user_exceptions import (
+    InvalidCurrentPasswordError,
+    UserNotFoundError,
+)
 from app.features.users.user_models import User
 from app.features.users.user_repository import (
     AsyncUserRepository,
@@ -64,7 +69,7 @@ class UserService:
     @transactional(response_model=UserResponse)
     async def create_user(
             self, user_in: UserCreate | dict[str, Any], current_user_id: int
-    ) -> UserResponse:
+    ) -> User:
         data = self._extract_data(user_in)
         actor = await self.repository.get(self.db, current_user_id)
         UserAuthorizationPolicy.validate(actor, requested_role=data.get("role", UserRole.EMPLOYEE))
@@ -84,7 +89,7 @@ class UserService:
         user_id: int,
         user_in: UserUpdate | dict[str, Any],
         current_user_id: int,
-    ) -> UserResponse:
+    ) -> User:
         user = await self.repository.get(self.db, user_id)
         if not user:
             raise UserNotFoundError(user_id=user_id)
@@ -120,6 +125,10 @@ class UserService:
             user_in: Any,
     ) -> UserResponse:
         update_data = self._extract_data(user_in)
+        current_password = update_data.pop("current_password", None) or ""
+        if (update_data.get("password") and current_user.role == UserRole.EMPLOYEE
+                and not await asyncio.to_thread(verify_password, current_password, current_user.password_hash)):
+            raise InvalidCurrentPasswordError()
         return await self.update_user(
             user_id=current_user.id,
             user_in=update_data,

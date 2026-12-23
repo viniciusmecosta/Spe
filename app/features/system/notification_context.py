@@ -1,6 +1,7 @@
 import re
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -39,7 +40,7 @@ def logo_file(logo_path: str | None) -> Path | None:
     return None
 
 
-def base_context() -> dict[str, str]:
+def base_context() -> dict[str, Any]:
     return {
         'project': settings.PROJECT_NAME,
         'version': settings.APP_VERSION,
@@ -49,7 +50,7 @@ def base_context() -> dict[str, str]:
     }
 
 
-async def company_context(session) -> dict[str, str]:
+async def company_context(session) -> dict[str, Any]:
     context = base_context()
     company = await session.scalar(select(Company).order_by(Company.id).limit(1))
     if company:

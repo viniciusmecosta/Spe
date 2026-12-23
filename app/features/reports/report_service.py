@@ -1,6 +1,8 @@
 import locale
 import logging
 from calendar import monthrange
+from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -11,12 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.features.adjustments.adjustment_models import AdjustmentRequest
+from app.features.daily_summaries.daily_summary_models import DailySummary
 from app.features.daily_summaries.daily_summary_service import (
     daily_summary_service,
 )
 from app.features.holidays.holiday_repository import (
     async_holiday_repository,
-    holiday_repository,
 )
 from app.features.payroll.payroll_models import PayrollClosure
 from app.features.reports.report_exceptions import (
@@ -38,13 +40,11 @@ from app.features.reports.report_schemas import (
 from app.features.time_records.time_record_models import TimeRecord
 from app.features.time_records.time_record_repository import (
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.timesheets.anomaly_service import anomaly_service
 from app.features.users.user_models import User
 from app.features.users.user_repository import (
     async_user_repository,
-    user_repository,
 )
 from app.shared import deps
 from app.shared.enums import AdjustmentStatus, UserRole
@@ -73,13 +73,12 @@ class ReportService:
     async def _calculate_period(
             self, session: Any, user_id: int, start_date: date, end_date: date,
             records: list[TimeRecord], adjustments: list[AdjustmentRequest],
-            holidays: list, schedules: list,
+            holidays: list, schedules: list, summaries: dict[date, DailySummary] | None = None,
     ):
         return await daily_summary_service.build_period(
             session, user_id, start_date, end_date,
-            records, adjustments, holidays, schedules,
+            records, adjustments, holidays, schedules, summaries,
         )
-
 
     def apply_employee_filters(self, query, employee_ids: list[int] | None = None):
         query = query.filter(User.role == UserRole.EMPLOYEE)
@@ -90,34 +89,19 @@ class ReportService:
 
     _apply_employee_filters = apply_employee_filters
 
-
     async def _fetch_history_data(self, session, user_id, start_dt, end_dt, start_date, end_date, month, year, ignore_excessive):
-        if hasattr(session, "sync_session"):
-            records = await async_time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
-            holidays = await async_holiday_repository.get_by_month(session, month, year)
-            anomalies = await anomaly_service.get_anomalies(session, start_date, end_date, user_id, ignore_excessive_hours=ignore_excessive, ignore_extra_time=True)
-            adj_stmt = select(AdjustmentRequest).where(
-                AdjustmentRequest.user_id == user_id,
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None)
-            )
-            adj_res = await session.scalars(adj_stmt)
-            all_adjustments = list(adj_res.all())
-        else:
-            records = time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
-            holidays = holiday_repository.get_by_month(session, month, year)
-            anomalies = anomaly_service.get_anomalies(session, start_date, end_date, user_id, ignore_excessive_hours=ignore_excessive, ignore_extra_time=True)
-            if hasattr(anomalies, "__await__"):
-                anomalies = await anomalies
-            all_adjustments = session.query(AdjustmentRequest).filter(
-                AdjustmentRequest.user_id == user_id,
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None)
-            ).all()
+        records = await async_time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
+        holidays = await async_holiday_repository.get_by_month(session, month, year)
+        anomalies = await anomaly_service.get_anomalies(session, start_date, end_date, user_id, ignore_excessive_hours=ignore_excessive, ignore_extra_time=True)
+        adj_stmt = select(AdjustmentRequest).where(
+            AdjustmentRequest.user_id == user_id,
+            AdjustmentRequest.target_date >= start_date,
+            AdjustmentRequest.target_date <= end_date,
+            AdjustmentRequest.deleted_at.is_(None)
+        )
+        adj_res = await session.scalars(adj_stmt)
+        all_adjustments = list(adj_res.all())
         return records, holidays, anomalies, all_adjustments
-
 
     async def get_history_report(self, db: Any | None = None, user_id: int = 0, month: int | None = None,
                                  year: int | None = None,
@@ -138,10 +122,7 @@ class ReportService:
         elif datetime(year, month, 1).date() > now.date():
             return HistoryResponse(month=month, year=year, total_worked_time="00:00", total_accounted_time="00:00", days=[])
 
-        if hasattr(session, "sync_session"):
-            user = await async_user_repository.get(session, user_id)
-        else:
-            user = user_repository.get(session, user_id)
+        user = await async_user_repository.get(session, user_id)
         if not user:
             raise ReportUserNotFoundError(user_id=user_id)
 
@@ -191,54 +172,34 @@ class ReportService:
         all_records = prefetched_records
         holidays = prefetched_holidays
         all_adjustments = prefetched_adjustments
-        
-        is_async = hasattr(db, "sync_session")
 
         if all_records is None:
-            if is_async:
-                all_records = await async_time_record_repository.get_by_range(db, user_id, start_dt, end_dt)
-            else:
-                all_records = time_record_repository.get_by_range(db, user_id, start_dt, end_dt)
-                
+            all_records = await async_time_record_repository.get_by_range(db, user_id, start_dt, end_dt)
         if holidays is None:
-            if is_async:
-                holidays = await async_holiday_repository.get_by_month(db, month, year)
-            else:
-                holidays = holiday_repository.get_by_month(db, month, year)
-                
+            holidays = await async_holiday_repository.get_by_month(db, month, year)
         if all_adjustments is None:
-            if is_async:
-                adj_stmt = select(AdjustmentRequest).where(
-                    AdjustmentRequest.user_id == user_id,
-                    AdjustmentRequest.target_date >= start_dt.date(),
-                    AdjustmentRequest.target_date <= end_dt.date(),
-                    AdjustmentRequest.deleted_at.is_(None)
-                )
-                adj_res = await db.scalars(adj_stmt)
-                all_adjustments = list(adj_res.all())
-            else:
-                all_adjustments = db.query(AdjustmentRequest).filter(
-                    AdjustmentRequest.user_id == user_id,
-                    AdjustmentRequest.target_date >= start_dt.date(),
-                    AdjustmentRequest.target_date <= end_dt.date(),
-                    AdjustmentRequest.deleted_at.is_(None)
-                ).all()
+            adj_stmt = select(AdjustmentRequest).where(
+                AdjustmentRequest.user_id == user_id,
+                AdjustmentRequest.target_date >= start_dt.date(),
+                AdjustmentRequest.target_date <= end_dt.date(),
+                AdjustmentRequest.deleted_at.is_(None)
+            )
+            all_adjustments = list((await db.scalars(adj_stmt)).all())
 
         return all_records, all_adjustments, holidays
-
 
     async def get_advanced_user_report(self, db: Any | None = None, user_id: int = 0, month: int = 0, year: int = 0,
                                  current_user: User | None = None,
                                  prefetched_records: list[TimeRecord] | None = None,
                                  prefetched_adjustments: list | None = None,
-                                 prefetched_holidays: list | None = None) -> AdvancedUserReportResponse | None:
+                                 prefetched_holidays: list | None = None,
+                                 prefetched_user: User | None = None,
+                                 prefetched_summaries: dict[date, DailySummary] | None = None,
+                                 ) -> AdvancedUserReportResponse | None:
         session = db if db is not None else self.db
         assert session is not None
         start_date, end_date = self._get_month_range(month, year)
-        if hasattr(session, "sync_session"):
-            user = await async_user_repository.get(session, user_id)
-        else:
-            user = user_repository.get(session, user_id)
+        user = prefetched_user or await async_user_repository.get(session, user_id)
         if not user:
             return None
 
@@ -258,7 +219,7 @@ class ReportService:
 
         period_result = await self._calculate_period(
             session, user_id, start_date, end_date, all_records,
-            all_adjustments, holidays, user.historical_schedules,
+            all_adjustments, holidays, user.historical_schedules, prefetched_summaries,
         )
 
         total_worked_seconds = period_result.total_gross_worked_seconds
@@ -290,6 +251,30 @@ class ReportService:
 
         return AdvancedUserReportResponse(summary=summary, daily_details=daily_details)
 
+    async def get_team_reports(
+            self, session: AsyncSession, users: list[User], month: int, year: int, current_user: User | None,
+            records: Sequence[TimeRecord], adjustments: Sequence[AdjustmentRequest], holidays: list,
+    ) -> list[tuple[User, AdvancedUserReportResponse | None]]:
+        """Relatórios individuais a partir de dados já carregados; users precisa trazer historical_schedules."""
+        start_date, end_date = self._get_month_range(month, year)
+        summaries = await daily_summary_service.load_team_rows(
+            session, [user.id for user in users], start_date, end_date
+        )
+        records_by_user = defaultdict(list)
+        for record in records:
+            records_by_user[record.user_id].append(record)
+        adjustments_by_user = defaultdict(list)
+        for adjustment in adjustments:
+            adjustments_by_user[adjustment.user_id].append(adjustment)
+        return [(user, await self.get_advanced_user_report(
+            session, user.id, month, year, current_user,
+            prefetched_records=records_by_user[user.id],
+            prefetched_adjustments=adjustments_by_user[user.id],
+            prefetched_holidays=holidays,
+            prefetched_user=user,
+            prefetched_summaries=summaries[user.id],
+        )) for user in users]
+
     def check_report_permission(self, current_user: User) -> None:
         is_manager = current_user.role in [UserRole.MANAGER, UserRole.MAINTAINER]
         if not is_manager and not current_user.can_export_report:
@@ -320,19 +305,13 @@ class ReportService:
         return report
 
     async def _validate_manager_export_permission(self, session, month: int, year: int) -> None:
-        if hasattr(session, "sync_session"):
-            stmt = select(exists().where(
-                AdjustmentRequest.status == AdjustmentStatus.PENDING,
-                extract("month", AdjustmentRequest.target_date) == month,
-                extract("year", AdjustmentRequest.target_date) == year,
-            ))
-            pending_adjustments = await session.scalar(stmt)
-        else:
-            pending_adjustments = session.query(exists().where(
-                AdjustmentRequest.status == AdjustmentStatus.PENDING,
-                extract("month", AdjustmentRequest.target_date) == month,
-                extract("year", AdjustmentRequest.target_date) == year,
-            )).scalar()
+        stmt = select(exists().where(
+            AdjustmentRequest.status == AdjustmentStatus.PENDING,
+            AdjustmentRequest.deleted_at.is_(None),
+            extract("month", AdjustmentRequest.target_date) == month,
+            extract("year", AdjustmentRequest.target_date) == year,
+        ))
+        pending_adjustments = await session.scalar(stmt)
 
         if pending_adjustments:
             raise PendingAdjustmentsExistError()
@@ -347,21 +326,13 @@ class ReportService:
         if month != prev_month or year != prev_year:
             raise EmployeePreviousMonthOnlyError()
 
-        if hasattr(session, "sync_session"):
-            stmt = select(exists().where(
-                PayrollClosure.month == month,
-                PayrollClosure.year == year,
-                PayrollClosure.is_closed == True,
-                PayrollClosure.deleted_at.is_(None),
-            ))
-            payroll_closed = await session.scalar(stmt)
-        else:
-            payroll_closed = session.query(exists().where(
-                PayrollClosure.month == month,
-                PayrollClosure.year == year,
-                PayrollClosure.is_closed == True,
-                PayrollClosure.deleted_at.is_(None),
-            )).scalar()
+        stmt = select(exists().where(
+            PayrollClosure.month == month,
+            PayrollClosure.year == year,
+            PayrollClosure.is_closed == True,
+            PayrollClosure.deleted_at.is_(None),
+        ))
+        payroll_closed = await session.scalar(stmt)
 
         if not payroll_closed:
             raise PayrollNotClosedForReportError()

@@ -11,17 +11,15 @@ from fastapi import Depends
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.features.adjustments.adjustment_models import AdjustmentRequest
 from app.features.companies.company_repository import (
     async_company_repository,
-    company_repository,
 )
 from app.features.holidays.holiday_repository import (
     async_holiday_repository,
-    holiday_repository,
 )
 from app.features.payroll.payroll_repository import async_payroll_repository
 from app.features.reports.excel_workbook_builder import ExcelWorkbookBuilder
@@ -66,17 +64,11 @@ class ExcelService:
         raise EmployeeInvalidReportPeriodError(period=f"{month:02d}/{year}")
 
     async def _fetch_users_and_company(self, session: Any, employee_ids: list[int] | None):
-        if hasattr(session, "sync_session"):
-            stmt = select(User).options(selectinload(User.historical_schedules))
-            stmt = report_service.apply_employee_filters(stmt, employee_ids)
-            res = await session.scalars(stmt)
-            users = list(res.all())
-            company = await async_company_repository.get_current(session)
-        else:
-            query = session.query(User).options(joinedload(User.historical_schedules))
-            query = report_service.apply_employee_filters(query, employee_ids)
-            users = query.all()
-            company = company_repository.get_current(session)
+        stmt = select(User).options(selectinload(User.historical_schedules))
+        stmt = report_service.apply_employee_filters(stmt, employee_ids)
+        res = await session.scalars(stmt)
+        users = list(res.all())
+        company = await async_company_repository.get_current(session)
         return sorted(users, key=self._alphabetical_user_key), company
 
     @staticmethod
@@ -98,63 +90,33 @@ class ExcelService:
 
     async def _fetch_batch_data(self, session: Any, user_ids: list[int], start_dt: datetime, end_dt: datetime,
                                 start_date: date, end_date: date, month: int, year: int):
-        if hasattr(session, "sync_session"):
-            if not user_ids:
-                return [], [], await async_holiday_repository.get_by_month(session, month, year)
-            rec_stmt = select(TimeRecord).options(selectinload(TimeRecord.editor)).where(
-                TimeRecord.user_id.in_(user_ids),
-                TimeRecord.record_datetime >= start_dt,
-                TimeRecord.record_datetime <= end_dt,
-                TimeRecord.deleted_at.is_(None),
-                TimeRecord.is_ignored.is_(False),
-            )
-            adj_stmt = select(AdjustmentRequest).where(
-                AdjustmentRequest.user_id.in_(user_ids),
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None),
-            )
-            all_records_batch = list((await session.scalars(rec_stmt)).all())
-            all_adjustments_batch = list((await session.scalars(adj_stmt)).all())
-            holidays_batch = await async_holiday_repository.get_by_month(session, month, year)
-        else:
-            if not user_ids:
-                return [], [], holiday_repository.get_by_month(session, month, year)
-            all_records_batch = session.query(TimeRecord).filter(
-                TimeRecord.user_id.in_(user_ids),
-                TimeRecord.record_datetime >= start_dt,
-                TimeRecord.record_datetime <= end_dt,
-                TimeRecord.deleted_at.is_(None),
-                TimeRecord.is_ignored == False
-            ).all()
-            all_adjustments_batch = session.query(AdjustmentRequest).filter(
-                AdjustmentRequest.user_id.in_(user_ids),
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None)
-            ).all()
-            holidays_batch = holiday_repository.get_by_month(session, month, year)
+        if not user_ids:
+            return [], [], await async_holiday_repository.get_by_month(session, month, year)
+        rec_stmt = select(TimeRecord).options(selectinload(TimeRecord.editor)).where(
+            TimeRecord.user_id.in_(user_ids),
+            TimeRecord.record_datetime >= start_dt,
+            TimeRecord.record_datetime <= end_dt,
+            TimeRecord.deleted_at.is_(None),
+            TimeRecord.is_ignored.is_(False),
+        )
+        adj_stmt = select(AdjustmentRequest).where(
+            AdjustmentRequest.user_id.in_(user_ids),
+            AdjustmentRequest.target_date >= start_date,
+            AdjustmentRequest.target_date <= end_date,
+            AdjustmentRequest.deleted_at.is_(None),
+        )
+        all_records_batch = list((await session.scalars(rec_stmt)).all())
+        all_adjustments_batch = list((await session.scalars(adj_stmt)).all())
+        holidays_batch = await async_holiday_repository.get_by_month(session, month, year)
         return all_records_batch, all_adjustments_batch, holidays_batch
 
     async def _generate_user_reports_list(self, session: Any, users: list[User], month: int, year: int,
                                           current_user: User | None, all_records_batch: list,
                                           all_adjustments_batch: list, holidays_batch: list):
-        records_by_user = {}
-        for r in all_records_batch:
-            records_by_user.setdefault(r.user_id, []).append(r)
-
-        adjustments_by_user = {}
-        for a in all_adjustments_batch:
-            adjustments_by_user.setdefault(a.user_id, []).append(a)
-
         user_reports = []
-        for user in users:
-            report = await report_service.get_advanced_user_report(
-                session, user.id, month, year, current_user,
-                prefetched_records=records_by_user.get(user.id, []),
-                prefetched_adjustments=adjustments_by_user.get(user.id, []),
-                prefetched_holidays=holidays_batch
-            )
+        for user, report in await report_service.get_team_reports(
+            session, users, month, year, current_user, all_records_batch, all_adjustments_batch, holidays_batch
+        ):
             has_waiver = report and any(day.adjustment_id is not None for day in report.daily_details)
             if report and (report.summary.total_worked_minutes > 0 or has_waiver):
                 user_reports.append((user, report))

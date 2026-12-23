@@ -16,25 +16,15 @@ from app.shared.enums import RecordType, UserRole
 
 @pytest.fixture
 def mock_db_query(db_session_mock):
-    mock_query = MagicMock()
     mock_filter = MagicMock()
-    mock_options = MagicMock()
-
-    db_session_mock.query.return_value = mock_query
-    mock_query.filter.return_value = mock_filter
-    mock_query.options.return_value = mock_options
-    mock_options.filter.return_value = mock_filter
-
-    return {
-        "query": mock_query,
-        "filter": mock_filter,
-        "options": mock_options
-    }
+    db_session_mock.scalars.side_effect = lambda statement: mock_filter
+    db_session_mock.scalar.side_effect = lambda *args: mock_filter.count()
+    return {"filter": mock_filter}
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.time_record_repository.count_unique_users_in_range")
-@patch("app.features.reports.dashboard_service.adjustment_repository.count_pending")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.count_unique_users_in_range")
+@patch("app.features.reports.dashboard_service.async_adjustment_repository.count_pending")
 @patch("app.features.reports.dashboard_service.datetime")
 async def test_get_dashboard_metrics(mock_datetime, mock_count_pending, mock_count_users, db_session_mock,
                                      mock_db_query):
@@ -58,7 +48,7 @@ async def test_get_dashboard_metrics(mock_datetime, mock_count_pending, mock_cou
 
 @pytest.mark.asyncio
 @patch("app.features.reports.dashboard_service.anomaly_service.get_anomalies", new_callable=AsyncMock)
-@patch("app.features.reports.dashboard_service.time_record_repository.get_by_range")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.get_by_range")
 @patch("app.features.reports.dashboard_service.date")
 @patch("app.features.reports.dashboard_service.trusted_time_service.get_trusted_time")
 @patch("app.features.reports.dashboard_service.datetime")
@@ -121,7 +111,7 @@ async def test_get_my_dashboard_with_records(mock_datetime, mock_get_trusted_tim
 
 @pytest.mark.asyncio
 @patch("app.features.reports.dashboard_service.anomaly_service.get_anomalies", new_callable=AsyncMock)
-@patch("app.features.reports.dashboard_service.time_record_repository.get_by_range")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.get_by_range")
 @patch("app.features.reports.dashboard_service.date")
 @patch("app.features.reports.dashboard_service.trusted_time_service.get_trusted_time")
 @patch("app.features.reports.dashboard_service.datetime")
@@ -155,7 +145,7 @@ async def test_get_my_dashboard_no_records_and_no_bday(mock_datetime, mock_get_t
 
 @pytest.mark.asyncio
 @patch("app.features.reports.dashboard_service.anomaly_service.get_anomalies", new_callable=AsyncMock)
-@patch("app.features.reports.dashboard_service.time_record_repository.get_by_range")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.get_by_range")
 @patch("app.features.reports.dashboard_service.date")
 @patch("app.features.reports.dashboard_service.trusted_time_service.get_trusted_time")
 @patch("app.features.reports.dashboard_service.datetime")
@@ -182,7 +172,7 @@ async def test_get_my_dashboard_start_of_month(mock_datetime, mock_get_trusted_t
 
 @pytest.mark.asyncio
 @patch("app.features.reports.dashboard_service.anomaly_service.get_anomalies", new_callable=AsyncMock)
-@patch("app.features.reports.dashboard_service.time_record_repository.get_by_range")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.get_by_range")
 @patch("app.features.reports.dashboard_service.date")
 @patch("app.features.reports.dashboard_service.trusted_time_service.get_trusted_time")
 @patch("app.features.reports.dashboard_service.datetime")
@@ -215,7 +205,7 @@ async def test_get_my_dashboard_last_record_entry(mock_datetime, mock_get_truste
 
 @pytest.mark.parametrize(("minutes", "expected_hours"), [([30, 30], 1), ([90, 30], 2)])
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.report_service.get_advanced_user_report", new_callable=AsyncMock)
+@patch.object(dashboard_service, "_team_reports", new_callable=AsyncMock)
 async def test_team_total_includes_employees_with_less_than_one_hour(
     mock_get_report, db_session_mock, mock_db_query, minutes, expected_hours
 ):
@@ -225,7 +215,7 @@ async def test_team_total_includes_employees_with_less_than_one_hour(
     reports = [MagicMock(), MagicMock()]
     for report, accounted_minutes in zip(reports, minutes, strict=True):
         report.summary.total_accounted_minutes = accounted_minutes
-    mock_get_report.side_effect = reports
+    mock_get_report.return_value = list(zip(users, reports, strict=True))
 
     response = await dashboard_service.get_team_worked_hours(db_session_mock, 7, 2026, current_user)
 
@@ -236,7 +226,7 @@ async def test_team_total_includes_employees_with_less_than_one_hour(
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.report_service.get_advanced_user_report", new_callable=AsyncMock)
+@patch.object(dashboard_service, "_team_reports", new_callable=AsyncMock)
 @pytest.mark.parametrize(("minutes", "hours", "formatted"), [
     (0, 0.0, "0h"),
     (50, 50 / 60, "0h 50min"),
@@ -247,10 +237,9 @@ async def test_team_total_preserves_minutes(
     mock_get_report, db_session_mock, mock_db_query, minutes, hours, formatted
 ):
     current_user = User(id=1, name="Gestora Fictícia", role=UserRole.MANAGER)
-    mock_db_query["filter"].all.return_value = [User(id=2, name="Funcionário Alfa")]
     report = MagicMock()
     report.summary.total_accounted_minutes = minutes
-    mock_get_report.return_value = report
+    mock_get_report.return_value = [(User(id=2, name="Funcionário Alfa"), report)]
 
     response = await dashboard_service.get_team_worked_hours(db_session_mock, 7, 2026, current_user)
 
@@ -259,7 +248,7 @@ async def test_team_total_preserves_minutes(
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.report_service.get_advanced_user_report", new_callable=AsyncMock)
+@patch.object(dashboard_service, "_team_reports", new_callable=AsyncMock)
 async def test_get_team_worked_hours(mock_get_report, db_session_mock, mock_db_query):
     current_user = User(id=1, name="Admin", role=UserRole.MANAGER)
 
@@ -281,7 +270,7 @@ async def test_get_team_worked_hours(mock_get_report, db_session_mock, mock_db_q
     report2.summary.total_worked_minutes = 30
     report2.summary.total_accounted_minutes = 30
 
-    mock_get_report.side_effect = [report1, report2]
+    mock_get_report.return_value = [(user1, report1), (user2, report2)]
 
     response = await dashboard_service.get_team_worked_hours(db_session_mock, 7, 2026, current_user)
 
@@ -299,7 +288,7 @@ async def test_get_team_worked_hours(mock_get_report, db_session_mock, mock_db_q
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.report_service.get_advanced_user_report", new_callable=AsyncMock)
+@patch.object(dashboard_service, "_team_reports", new_callable=AsyncMock)
 async def test_get_team_worked_hours_no_report(mock_get_report, db_session_mock, mock_db_query):
     current_user = User(id=1, name="Admin", role=UserRole.MANAGER)
 
@@ -309,7 +298,7 @@ async def test_get_team_worked_hours_no_report(mock_get_report, db_session_mock,
 
     mock_db_query["filter"].all.return_value = [user1]
 
-    mock_get_report.return_value = None
+    mock_get_report.return_value = [(user1, None)]
 
     response = await dashboard_service.get_team_worked_hours(db_session_mock, 7, 2026, current_user)
 
@@ -319,10 +308,10 @@ async def test_get_team_worked_hours_no_report(mock_get_report, db_session_mock,
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.time_record_repository.count_records_in_range")
-@patch("app.features.reports.dashboard_service.adjustment_repository.count_pending")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.count_records_in_range")
+@patch("app.features.reports.dashboard_service.async_adjustment_repository.count_pending")
 @patch("app.features.reports.dashboard_service.anomaly_service.get_anomalies_by_month", new_callable=AsyncMock)
-@patch("app.features.reports.dashboard_service.time_record_repository.get_by_range")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.get_by_range")
 @patch.object(dashboard_service, "get_team_worked_hours", new_callable=AsyncMock)
 @patch("app.features.reports.dashboard_service.datetime")
 async def test_get_manager_dashboard_with_entry(mock_datetime, mock_team_hours, mock_get_by_range, mock_anomalies,
@@ -360,10 +349,10 @@ async def test_get_manager_dashboard_with_entry(mock_datetime, mock_team_hours, 
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.time_record_repository.count_records_in_range")
-@patch("app.features.reports.dashboard_service.adjustment_repository.count_pending")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.count_records_in_range")
+@patch("app.features.reports.dashboard_service.async_adjustment_repository.count_pending")
 @patch("app.features.reports.dashboard_service.anomaly_service.get_anomalies_by_month", new_callable=AsyncMock)
-@patch("app.features.reports.dashboard_service.time_record_repository.get_by_range")
+@patch("app.features.reports.dashboard_service.async_time_record_repository.get_by_range")
 @patch.object(dashboard_service, "get_team_worked_hours", new_callable=AsyncMock)
 @patch("app.features.reports.dashboard_service.datetime")
 async def test_get_manager_dashboard_empty_records(mock_datetime, mock_team_hours, mock_get_by_range, mock_anomalies,
@@ -389,7 +378,7 @@ async def test_get_manager_dashboard_empty_records(mock_datetime, mock_team_hour
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.dashboard_service.report_service.get_advanced_user_report", new_callable=AsyncMock)
+@patch.object(dashboard_service, "_team_reports", new_callable=AsyncMock)
 @patch("app.features.reports.dashboard_service.async_adjustment_repository.count_pending", new_callable=AsyncMock)
 @patch("app.features.reports.dashboard_service.async_time_record_repository.count_unique_users_in_range",
        new_callable=AsyncMock)
@@ -446,7 +435,7 @@ async def test_dashboard_async_session_branches(
 
     mock_rep = MagicMock()
     mock_rep.summary.total_accounted_minutes = 120
-    mock_get_adv_report.return_value = mock_rep
+    mock_get_adv_report.return_value = [(mock_user, mock_rep)]
 
     res_team = await dashboard_service.get_team_worked_hours(async_sess, 7, 2026, mock_user)
     assert res_team.month == 7
@@ -474,8 +463,8 @@ async def test_dashboard_permissions(db_session_mock, mock_db_query):
 
     with (
         patch.object(dashboard_service, "get_dashboard_metrics", wraps=dashboard_service.get_dashboard_metrics),
-        patch("app.features.reports.dashboard_service.adjustment_repository.count_pending", return_value=1),
-        patch("app.features.reports.dashboard_service.time_record_repository.count_unique_users_in_range", return_value=4),
+        patch("app.features.reports.dashboard_service.async_adjustment_repository.count_pending", return_value=1),
+        patch("app.features.reports.dashboard_service.async_time_record_repository.count_unique_users_in_range", return_value=4),
     ):
         mock_db_query["filter"].count.return_value = 5
         metrics = await dashboard_service.get_dashboard_metrics(db_session_mock, current_user=authorized_user)

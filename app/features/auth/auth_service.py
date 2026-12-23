@@ -143,6 +143,7 @@ class AuthService:
             await auth_repository.revoke_family(self.db, token.family_id, now)
             await self.db.commit()
             raise InvalidCredentialsError()
+        assert user is not None
         token.used_at = now
         result = self._issue_tokens(
             user, family_id=token.family_id, expires_at=self._utc(token.expires_at)

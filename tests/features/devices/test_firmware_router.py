@@ -38,7 +38,6 @@ def mock_device() -> DeviceCredential:
 def client(mock_maintainer_user: User, mock_device: DeviceCredential, db_session_mock: MagicMock) -> TestClient:
     app.dependency_overrides[deps.get_current_maintainer] = lambda: mock_maintainer_user
     app.dependency_overrides[deps.verify_device_api_key] = lambda: mock_device
-    app.dependency_overrides[deps.get_db] = lambda: db_session_mock
     client = TestClient(app)
     yield client
     app.dependency_overrides.clear()

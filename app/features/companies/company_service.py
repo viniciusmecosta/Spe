@@ -61,9 +61,7 @@ class CompanyService:
             return self.enrich_logo_url(company, base_url)
         return company
 
-    def enrich_logo_url(self, company: Company | None, base_url: str) -> CompanyResponse | None:
-        if not company:
-            return None
+    def enrich_logo_url(self, company: Company | CompanyResponse, base_url: str) -> CompanyResponse:
         response_obj = CompanyResponse.model_validate(company)
         if response_obj.logo_path:
             clean_base_url = base_url.rstrip("/")

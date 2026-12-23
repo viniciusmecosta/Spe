@@ -456,7 +456,7 @@ class TimesheetPdfBuilder:
             subject="Relatório Oficial de Ponto",
             creator=settings.PROJECT_NAME,
         )
-        story = []
+        story: list[Any] = []
 
         styles = getSampleStyleSheet()
 

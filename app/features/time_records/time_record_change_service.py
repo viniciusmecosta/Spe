@@ -21,22 +21,11 @@ class TimeRecordChangeService:
             AdjustmentRequest.adjustment_type == AdjustmentType.EXTRA_TIME,
             AdjustmentRequest.status == AdjustmentStatus.PENDING,
         )
-        if hasattr(db, "sync_session"):
-            res = await db.scalars(stmt)
-            requests = list(res.all())
-            for req in requests:
-                await db.delete(req)
-            await db.flush()
-        else:
-            requests = db.query(AdjustmentRequest).filter(
-                AdjustmentRequest.user_id == user_id,
-                AdjustmentRequest.target_date == target_date,
-                AdjustmentRequest.adjustment_type == AdjustmentType.EXTRA_TIME,
-                AdjustmentRequest.status == AdjustmentStatus.PENDING,
-            ).all()
-            for req in requests:
-                db.delete(req)
-            db.flush()
+        res = await db.scalars(stmt)
+        requests = list(res.all())
+        for req in requests:
+            await db.delete(req)
+        await db.flush()
 
     async def is_first_entry_affected(
         self,
@@ -59,16 +48,7 @@ class TimeRecordChangeService:
             )
             .order_by(TimeRecord.record_datetime.asc())
         )
-        if hasattr(db, "sync_session"):
-            first_entry = (await db.scalars(stmt)).first()
-        else:
-            first_entry = db.query(TimeRecord).filter(
-                TimeRecord.user_id == user_id,
-                TimeRecord.record_type == RecordType.ENTRY,
-                TimeRecord.deleted_at.is_(None),
-                TimeRecord.record_datetime >= start_of_day,
-                TimeRecord.record_datetime <= end_of_day,
-            ).order_by(TimeRecord.record_datetime.asc()).first()
+        first_entry = (await db.scalars(stmt)).first()
 
         if not first_entry:
             return new_datetime is not None
@@ -77,10 +57,7 @@ class TimeRecordChangeService:
         return bool(new_datetime is not None and new_datetime <= first_entry.record_datetime)
 
     async def validate_period_open(self, session: Any, target_date: date) -> None:
-        if hasattr(session, "sync_session"):
-            await payroll_service.async_validate_period_open(session, target_date)
-        else:
-            payroll_service.validate_period_open(session, target_date)
+        await payroll_service.async_validate_period_open(session, target_date)
 
 
 time_record_change_service = TimeRecordChangeService()

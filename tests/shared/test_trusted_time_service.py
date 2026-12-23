@@ -80,7 +80,7 @@ def test_get_trusted_time_success():
     with patch("ntplib.NTPClient") as mock_ntp:
         mock_client_instance = mock_ntp.return_value
         mock_response = MagicMock()
-        mock_response.tx_time = 1627819200.0
+        mock_response.offset = 0.0
         mock_client_instance.request.return_value = mock_response
         time, is_trusted = trusted_time_service.get_trusted_time()
         assert is_trusted is False
@@ -113,7 +113,7 @@ def test_get_trusted_time_cache_expired(monkeypatch):
     with patch("ntplib.NTPClient") as mock_ntp:
         mock_client_instance = mock_ntp.return_value
         mock_response = MagicMock()
-        mock_response.tx_time = 1627819200.0
+        mock_response.offset = 0.0
         mock_client_instance.request.return_value = mock_response
 
         time_result, is_trusted = trusted_time_service.get_trusted_time()
@@ -141,7 +141,7 @@ async def test_sync_ntp_async():
     with patch("ntplib.NTPClient") as mock_ntp:
         mock_client_instance = mock_ntp.return_value
         mock_response = MagicMock()
-        mock_response.tx_time = 1627819200.0
+        mock_response.offset = 0.0
         mock_client_instance.request.return_value = mock_response
 
         await trusted_time_service.sync_ntp_async()
@@ -228,3 +228,13 @@ def test_execute_ntp_request_preserves_existing_offset_on_failure(mocker, monkey
     assert trusted_time_service._ntp_offset == 5.0
     assert trusted_time_service._last_ntp_sync == now_utc
 
+
+def test_ntp_offset_ignores_time_lost_on_unavailable_server(mocker, monkeypatch):
+    trusted_time_service.reset_ntp_cache()
+    now_utc = datetime.now(ZoneInfo("UTC"))
+    response = MagicMock(tx_time=now_utc.timestamp() + 2.25, offset=0.25)
+    mocker.patch.object(trusted_time_service, "_request_ntp_from_servers", return_value=response)
+
+    trusted_time_service._execute_ntp_request(now_utc)
+
+    assert trusted_time_service._ntp_offset == 0.25

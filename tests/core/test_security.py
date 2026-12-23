@@ -21,6 +21,10 @@ def test_verify_password_invalid():
     assert not verify_password("plain", "invalid_hash")
 
 
+def test_verify_password_rejects_user_without_password():
+    assert verify_password("plain", None) is False
+
+
 def test_get_client_ip_forwarded(monkeypatch):
     from app.core.config import settings
     req = Request({'type': 'http', 'headers': [(b'x-forwarded-for', b'203.0.113.195, 70.41.3.18')],

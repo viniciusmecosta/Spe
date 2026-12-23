@@ -1,5 +1,6 @@
 import logging
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -9,7 +10,6 @@ from app.database.session import get_db_session
 from app.features.devices.device_models import UserBiometric  # noqa: F401
 from app.features.time_records.time_record_models import TimeRecord  # noqa: F401
 from app.features.users.user_models import User
-from app.features.users.user_repository import user_repository
 from app.shared.enums import UserRole
 
 logging.basicConfig(level=logging.INFO)
@@ -20,11 +20,14 @@ def init_db(db: Session) -> None:
     username = settings.FIRST_SUPERUSER
     password = settings.FIRST_SUPERUSER_PASSWORD
     if not username.strip() and not password.strip():
+        if db.scalar(select(User.id).where(User.role == UserRole.MAINTAINER, User.is_active.is_(True)).limit(1)):
+            logger.info("Active maintainer already exists. Skipping creation.")
+            return
         raise ValueError("FIRST_SUPERUSER e FIRST_SUPERUSER_PASSWORD são necessários para criar o mantenedor inicial")
     if not username.strip() or not password.strip():
         raise ValueError("FIRST_SUPERUSER e FIRST_SUPERUSER_PASSWORD devem ser informados juntos")
 
-    user = user_repository.get_by_username(db, username=username)
+    user = db.scalar(select(User).where(User.username == username))
     if not user:
         logger.info(f"Creating initial superuser: {username}")
 

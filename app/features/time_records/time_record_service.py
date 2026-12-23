@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -9,16 +10,13 @@ from app.core.config import settings
 from app.core.security import get_client_device_name, get_client_ip
 from app.database.unit_of_work import (
     persist_changes,
-    persist_sync_changes,
     transactional,
 )
 from app.features.companies.company_repository import (
     async_company_repository,
-    company_repository,
 )
 from app.features.printers.printer_repository import (
     async_printer_repository,
-    printer_repository,
 )
 from app.features.system.audit_service import audit_service, serialize_model
 from app.features.time_records.receipt_service import receipt_service
@@ -40,7 +38,6 @@ from app.features.time_records.time_record_models import (
 from app.features.time_records.time_record_repository import (
     AsyncTimeRecordRepository,
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.time_records.time_record_schemas import (
     ManualTimeRecordCreate,
@@ -55,7 +52,6 @@ from app.features.time_records.time_record_schemas import (
 from app.features.users.user_models import User
 from app.features.users.user_repository import (
     async_user_repository,
-    user_repository,
 )
 from app.shared import deps
 from app.shared.enums import (
@@ -81,12 +77,8 @@ class TimeRecordService:
     def repo(self) -> AsyncTimeRecordRepository:
         return self._repo if self._repo is not None else async_time_record_repository
 
-
     async def _validate_manual_punch_permission(self, db: Any, user_id: int, request: Request):
-        if hasattr(db, "sync_session"):
-            user = await async_user_repository.get(db, user_id)
-        else:
-            user = user_repository.get(db, user_id)
+        user = await async_user_repository.get(db, user_id)
         if not user:
             raise TimeRecordUserNotFoundError()
         if user.role in [UserRole.MANAGER, UserRole.MAINTAINER]:
@@ -101,7 +93,6 @@ class TimeRecordService:
             return
         raise ManualPunchUnauthorizedError()
 
-
     async def _register_manual_punch(self, session: Any, user_id: int, request: Request, record_type: RecordType) -> TimeRecord:
         await self._validate_manual_punch_permission(session, user_id, request)
         current_time, used_ntp = trusted_time_service.get_trusted_time()
@@ -110,34 +101,21 @@ class TimeRecordService:
 
         await time_record_change_service.validate_period_open(session, current_time.date())
 
-        if hasattr(session, "sync_session"):
-            record = await self.repo.create(
-                session, user_id=user_id, record_type=record_type,
-                record_datetime=current_time, ip_address=ip_address,
-                device_name=device_name,
-            )
-        else:
-            record = time_record_repository.create(
-                session, user_id=user_id, record_type=record_type,
-                record_datetime=current_time, ip_address=ip_address,
-                device_name=device_name,
-            )
+        record = await self.repo.create(
+            session, user_id=user_id, record_type=record_type,
+            record_datetime=current_time, ip_address=ip_address,
+            device_name=device_name,
+        )
 
         if not used_ntp:
             request.state.ntp_error = True
             record.edit_justification = "Registro feito com a hora local do servidor (Falha no NTP)."
             session.add(record)
-            if hasattr(session, "sync_session"):
-                await persist_changes(session)
-                await session.refresh(record)
-                await audit_service.async_log_change(session, user_id, "NTP_FALLBACK", entity="TIME_RECORD",
-                                                     entity_id=record.id,
-                                                     new_data={"justification": record.edit_justification})
-            else:
-                persist_sync_changes(session)
-                session.refresh(record)
-                audit_service.log_change(session, user_id, "NTP_FALLBACK", entity="TIME_RECORD", entity_id=record.id,
-                                         new_data={"justification": record.edit_justification})
+            await persist_changes(session)
+            await session.refresh(record)
+            await audit_service.async_log_change(session, user_id, "NTP_FALLBACK", entity="TIME_RECORD",
+                                                 entity_id=record.id,
+                                                 new_data={"justification": record.edit_justification})
         return record
 
     @transactional(response_model=TimeRecordResponse)
@@ -155,7 +133,7 @@ class TimeRecordService:
     async def create_record(
         self, *, record_in: ManualTimeRecordCreate | TimeRecordCreateAdmin,
         current_user: User, request: Request, background_tasks: BackgroundTasks,
-    ) -> TimeRecordResponse:
+    ) -> TimeRecord:
         if isinstance(record_in, TimeRecordCreateAdmin):
             if current_user.role not in (UserRole.MANAGER, UserRole.MAINTAINER):
                 raise TimeRecordAccessDeniedError()
@@ -203,7 +181,6 @@ class TimeRecordService:
                 db, record.user_id, target_date
             )
 
-
     def _create_toggled_record(self, record: TimeRecord, new_type: RecordType, current_user: User) -> TimeRecord:
         original_id = record.original_record_id if record.original_record_id else record.id
         return TimeRecord(
@@ -225,10 +202,7 @@ class TimeRecordService:
         session = db if db is not None else self.db
         assert session is not None
         assert current_user is not None
-        if hasattr(session, "sync_session"):
-            record = await self.repo.get(session, record_id)
-        else:
-            record = time_record_repository.get(session, record_id)
+        record = await self.repo.get(session, record_id)
         if not record:
             raise TimeRecordNotFoundError(record_id=record_id)
 
@@ -248,26 +222,16 @@ class TimeRecordService:
 
         session.add(new_record)
         await self._commit_and_audit_toggle_record(session, current_user.id, old_data, new_record, record)
-        if isinstance(session, AsyncSession):
-            await session.refresh(new_record, ["editor"])
+        await session.refresh(new_record, ["editor"])
         return new_record
 
     async def _commit_and_audit_toggle_record(self, session: Any, user_id: int, old_data: dict, new_record: TimeRecord, record: TimeRecord):
-        if hasattr(session, "sync_session"):
-            await session.flush()
-            session.add(record)
-            await persist_changes(session)
-            await session.refresh(new_record)
-            await audit_service.async_log_change(session, user_id, "TOGGLE_RECORD", old_model=old_data,
-                                                 new_model=new_record)
-        else:
-            session.flush()
-            session.add(record)
-            persist_sync_changes(session)
-            session.refresh(new_record)
-            audit_service.log_change(session, user_id, "TOGGLE_RECORD", old_model=old_data,
-                                     new_model=new_record)
-
+        await session.flush()
+        session.add(record)
+        await persist_changes(session)
+        await session.refresh(new_record)
+        await audit_service.async_log_change(session, user_id, "TOGGLE_RECORD", old_model=old_data,
+                                             new_model=new_record)
 
     async def create_admin_record(
         self, db: Any | None = None, obj_in: TimeRecordCreateAdmin | None = None,
@@ -299,10 +263,7 @@ class TimeRecordService:
         )
 
     async def _determine_punch_type(self, db: Any, user_id: int, timestamp: datetime) -> RecordType:
-        if hasattr(db, "sync_session"):
-            last_record = await self.repo.get_last_by_user(db, user_id)
-        else:
-            last_record = time_record_repository.get_last_by_user(db, user_id)
+        last_record = await self.repo.get_last_by_user(db, user_id)
         if not last_record or last_record.record_type != RecordType.ENTRY:
             return RecordType.ENTRY
 
@@ -331,17 +292,7 @@ class TimeRecordService:
         record_type = await self._determine_punch_type(session, user_id, timestamp)
         if not device_name:
             device_name = get_client_device_name(ip_address)
-        if hasattr(session, "sync_session"):
-            return await self.repo.create(
-                session,
-                user_id=user_id,
-                record_type=record_type,
-                record_datetime=timestamp,
-                ip_address=ip_address,
-                device_name=device_name,
-                biometric_id=biometric_id,
-            )
-        return time_record_repository.create(
+        return await self.repo.create(
             session,
             user_id=user_id,
             record_type=record_type,
@@ -359,17 +310,13 @@ class TimeRecordService:
             raise TimeRecordAccessDeniedError()
         session = db if db is not None else self.db
         assert session is not None
-        if hasattr(session, "sync_session"):
-            return await self.repo.get_filtered(session, user_id=user_id, filters=filters)
-        return time_record_repository.get_filtered(session, user_id=user_id, filters=filters)
+        return await self.repo.get_filtered(session, user_id=user_id, filters=filters)
 
     async def get_my_records(self, db: Any | None = None, user_id: int = 0, skip: int = 0, limit: int = 100) -> list[
         TimeRecord]:
         session = db if db is not None else self.db
         assert session is not None
-        if hasattr(session, "sync_session"):
-            return await self.repo.get_all_by_user(session, user_id, skip, limit)
-        return time_record_repository.get_all_by_user(session, user_id, skip, limit)
+        return await self.repo.get_all_by_user(session, user_id, skip, limit)
 
     async def list_records_for_admin(self, db: Any | None = None, user_id: int = 0, start_date: datetime | None = None,
                                      end_date: datetime | None = None) -> list[
@@ -378,25 +325,18 @@ class TimeRecordService:
         assert session is not None
         assert start_date is not None
         assert end_date is not None
-        if hasattr(session, "sync_session"):
-            return await self.repo.get_by_range(session, user_id, start_date, end_date)
-        return time_record_repository.get_by_range(session, user_id, start_date, end_date)
+        return await self.repo.get_by_range(session, user_id, start_date, end_date)
 
     async def get_record_timeline(self, db: Any | None = None, record_id: int = 0) -> list[TimeRecord]:
         session = db if db is not None else self.db
         assert session is not None
-        if hasattr(session, "sync_session"):
-            return await self.repo.get_timeline(session, record_id)
-        return time_record_repository.get_timeline(session, record_id)
+        return await self.repo.get_timeline(session, record_id)
 
     async def trigger_auto_print(self, db: Any | None = None, record: TimeRecord | None = None, background_tasks=None):
         session = db if db is not None else self.db
         assert session is not None
         assert record is not None
-        if hasattr(session, "sync_session"):
-            company = await async_company_repository.get_current(session)
-        else:
-            company = company_repository.get_current(session)
+        company = await async_company_repository.get_current(session)
         if not company or not company.default_printer_id:
             return
 
@@ -407,10 +347,7 @@ class TimeRecordService:
         if not should_print:
             return
 
-        if hasattr(session, "sync_session"):
-            printer = await async_printer_repository.get_by_id(session, company.default_printer_id)
-        else:
-            printer = printer_repository.get_by_id(session, company.default_printer_id)
+        printer = await async_printer_repository.get_by_id(session, company.default_printer_id)
         if not printer or not printer.status:
             return
 
@@ -423,10 +360,7 @@ class TimeRecordService:
         if not record_id:
             raise InvalidReceiptIdError(receipt_id=short_id)
 
-        if hasattr(db, "sync_session"):
-            record = await self.repo.get(db, record_id)
-        else:
-            record = time_record_repository.get(db, record_id)
+        record = await self.repo.get(db, record_id)
         if not record:
             raise TimeRecordNotFoundError(record_id=record_id)
 
@@ -434,7 +368,7 @@ class TimeRecordService:
             raise ReceiptAccessDeniedError()
         return record
 
-    def _build_receipt_timeline(self, timeline: list[TimeRecord]) -> list[ReceiptTimelineItem]:
+    def _build_receipt_timeline(self, timeline: Sequence[Any]) -> list[ReceiptTimelineItem]:
         timeline_items: list[ReceiptTimelineItem] = []
         if timeline and hasattr(timeline[0], "action"):
             for t in timeline:
@@ -454,12 +388,8 @@ class TimeRecordService:
         assert session is not None
         assert current_user is not None
         record = await self._get_accessible_record(session, short_id, current_user)
-        if hasattr(session, "sync_session"):
-            company = await async_company_repository.get_current(session)
-            timeline = await self.get_record_timeline(session, record.id)
-        else:
-            company = company_repository.get_current(session)
-            timeline = await self.get_record_timeline(session, record.id)
+        company = await async_company_repository.get_current(session)
+        timeline = await self.get_record_timeline(session, record.id)
         timeline_items = self._build_receipt_timeline(timeline)
 
         return ReceiptResponse(
@@ -483,10 +413,7 @@ class TimeRecordService:
         assert session is not None
         assert current_user is not None
         record = await self._get_accessible_record(session, short_id, current_user)
-        if hasattr(session, "sync_session"):
-            company = await async_company_repository.get_current(session)
-        else:
-            company = company_repository.get_current(session)
+        company = await async_company_repository.get_current(session)
 
         data = receipt_service.build_receipt_data(record, company, short_id)
 

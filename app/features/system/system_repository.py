@@ -1,11 +1,11 @@
 from datetime import date, datetime, time
-from unittest.mock import MagicMock
+from typing import cast
 
-from sqlalchemy import asc, desc, exists, select
+from sqlalchemy import CursorResult, asc, desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
-from app.database.repository import AsyncBaseRepository, BaseRepository
+from app.database.repository import AsyncBaseRepository
 from app.features.system.system_models import (
     AuditLog,
     RoutineLog,
@@ -60,49 +60,6 @@ def _build_routine_logs_stmt(
     return stmt.order_by(order_fn(RoutineLog.execution_time)).offset(skip).limit(limit)
 
 
-class AuditRepository(BaseRepository[AuditLog, AuditLogCreate, AuditLogCreate]):
-    def __init__(self):
-        super().__init__(AuditLog)
-
-    def create(self, db: Session, obj_in: AuditLogCreate | None = None) -> AuditLog:
-        return super().create(db, obj_in=obj_in)
-
-    def get_logs(
-        self,
-        db: Session,
-        action: str | None = None,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        order_by: str = "desc",
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[AuditLog]:
-        if hasattr(db, "scalars"):
-            exec_res = db.scalars(select(AuditLog).options(selectinload(AuditLog.user)))
-            if not isinstance(exec_res, MagicMock):
-                return self._read_scalars(db, action, start_date, end_date, order_by, skip, limit)
-
-        query = db.query(AuditLog)
-        if action:
-            query = query.filter(AuditLog.action == action)
-        if start_date:
-            dt_start = normalize_datetime(datetime.combine(start_date, time.min))
-            query = query.filter(AuditLog.timestamp >= dt_start)
-        if end_date:
-            dt_end = normalize_datetime(datetime.combine(end_date, time.max))
-            query = query.filter(AuditLog.timestamp <= dt_end)
-
-        if order_by.lower() == "asc":
-            query = query.order_by(asc(AuditLog.timestamp))
-        else:
-            query = query.order_by(desc(AuditLog.timestamp))
-        return query.offset(skip).limit(limit).all()
-
-    def _read_scalars(self, db, action, start_date, end_date, order_by, skip, limit):
-        stmt = _build_audit_logs_stmt(action, start_date, end_date, order_by, skip, limit)
-        return list(db.scalars(stmt).all())
-
-
 class AsyncAuditRepository(AsyncBaseRepository[AuditLog, AuditLogCreate, AuditLogCreate]):
     def __init__(self):
         super().__init__(AuditLog)
@@ -123,152 +80,6 @@ class AsyncAuditRepository(AsyncBaseRepository[AuditLog, AuditLogCreate, AuditLo
         stmt = _build_audit_logs_stmt(action, start_date, end_date, order_by, skip, limit)
         result = await db.scalars(stmt)
         return list(result.all())
-
-
-class RoutineLogRepository(BaseRepository[RoutineLog, RoutineLogCreate, RoutineLogCreate]):
-    def __init__(self):
-        super().__init__(RoutineLog)
-
-    def get_logs(
-        self,
-        db: Session,
-        routine_type: str | None = None,
-        status: str | None = None,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        order_by: str = "desc",
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[RoutineLog]:
-        if hasattr(db, "scalars"):
-            exec_res = db.scalars(select(RoutineLog))
-            if not isinstance(exec_res, MagicMock):
-                return self._read_scalars(db, routine_type, status, start_date, end_date, order_by, skip, limit)
-
-        query = db.query(RoutineLog)
-        if routine_type:
-            query = query.filter(RoutineLog.routine_type == routine_type)
-        if status:
-            query = query.filter(RoutineLog.status == status)
-        if start_date:
-            start_dt = normalize_datetime(datetime.combine(start_date, time.min))
-            query = query.filter(RoutineLog.execution_time >= start_dt)
-        if end_date:
-            end_dt = normalize_datetime(datetime.combine(end_date, time.max))
-            query = query.filter(RoutineLog.execution_time <= end_dt)
-        if order_by == "asc":
-            query = query.order_by(asc(RoutineLog.execution_time))
-        else:
-            query = query.order_by(desc(RoutineLog.execution_time))
-        return query.offset(skip).limit(limit).all()
-
-    def _read_scalars(self, db, routine_type, status, start_date, end_date, order_by, skip, limit):
-        stmt = _build_routine_logs_stmt(routine_type, status, start_date, end_date, order_by, skip, limit)
-        return list(db.scalars(stmt).all())
-
-
-    def has_routine_run_for_target_date(
-            self,
-            db: Session,
-            routine_type: str,
-            target_date: date,
-            status: str | None = "SUCCESS",
-    ) -> bool:
-        if hasattr(db, "scalars") and not hasattr(db, "query"):
-            stmt = select(exists().where(
-                RoutineLog.routine_type == routine_type,
-                RoutineLog.target_date == target_date,
-                *([RoutineLog.status == status] if status else [])
-            ))
-            res = db.scalar(stmt)
-            if res is not None:
-                return bool(res)
-
-        filters = [
-            RoutineLog.routine_type == routine_type,
-            RoutineLog.target_date == target_date,
-        ]
-        if status:
-            filters.append(RoutineLog.status == status)
-        query = db.query(exists().where(*filters))
-        return bool(query.scalar())
-
-    def has_hourly_routine_run(
-            self,
-            db: Session,
-            routine_type: str,
-            since_time: datetime,
-            status: str | None = "SUCCESS",
-    ) -> bool:
-        if hasattr(db, "scalars") and not hasattr(db, "query"):
-            stmt = select(exists().where(
-                RoutineLog.routine_type == routine_type,
-                RoutineLog.execution_time >= normalize_datetime(since_time),
-                *([RoutineLog.status == status] if status else [])
-            ))
-            res = db.scalar(stmt)
-            if res is not None:
-                return bool(res)
-
-        filters = [
-            RoutineLog.routine_type == routine_type,
-            RoutineLog.execution_time >= normalize_datetime(since_time),
-        ]
-        if status:
-            filters.append(RoutineLog.status == status)
-        query = db.query(exists().where(*filters))
-        return bool(query.scalar())
-
-    def get_last_successful_target_date(
-            self,
-            db: Session,
-            routine_type: str,
-    ) -> date | None:
-        if hasattr(db, "scalars") and not hasattr(db, "query"):
-            stmt = select(RoutineLog.target_date).where(
-                RoutineLog.routine_type == routine_type,
-                RoutineLog.status == "SUCCESS",
-                RoutineLog.target_date.isnot(None),
-            ).order_by(desc(RoutineLog.target_date)).limit(1)
-            res = db.scalar(stmt)
-            if res is not None:
-                return res
-
-        entry = db.query(RoutineLog).filter(
-            RoutineLog.routine_type == routine_type,
-            RoutineLog.status == "SUCCESS",
-            RoutineLog.target_date.isnot(None),
-        ).order_by(desc(RoutineLog.target_date)).first()
-        return entry.target_date if entry else None
-
-    def log_execution(
-            self,
-            db: Session,
-            routine_type: str,
-            status: str,
-            target_date: date | None = None,
-            execution_time: datetime | None = None,
-            details: str | None = None,
-    ) -> RoutineLog:
-        now_local = normalize_datetime(execution_time) if execution_time else get_local_time()
-        obj_in = RoutineLogCreate(
-            routine_type=routine_type,
-            status=status,
-            target_date=target_date,
-            execution_time=now_local,
-            details=details,
-        )
-        return self.create(db, obj_in=obj_in)
-
-    def delete_older_than(
-            self,
-            db: Session,
-            cutoff_date: datetime,
-    ) -> int:
-        query = db.query(RoutineLog).filter(RoutineLog.execution_time < normalize_datetime(cutoff_date))
-        count = query.delete(synchronize_session=False)
-        db.commit()
-        return count
 
 
 class AsyncRoutineLogRepository(AsyncBaseRepository[RoutineLog, RoutineLogCreate, RoutineLogCreate]):
@@ -358,12 +169,10 @@ class AsyncRoutineLogRepository(AsyncBaseRepository[RoutineLog, RoutineLogCreate
     ) -> int:
         from sqlalchemy import delete
         stmt = delete(RoutineLog).where(RoutineLog.execution_time < normalize_datetime(cutoff_date))
-        res = await db.execute(stmt)
+        res = cast(CursorResult, await db.execute(stmt))
         await db.commit()
         return res.rowcount or 0
 
 
-audit_repository = AuditRepository()
 async_audit_repository = AsyncAuditRepository()
-routine_log_repository = RoutineLogRepository()
 async_routine_log_repository = AsyncRoutineLogRepository()

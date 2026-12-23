@@ -182,12 +182,12 @@ async def test_password_change_issues_new_session(async_db_mock, refresh_user, m
     revoke.assert_awaited_once()
 
 
-def test_sync_user_reset_requirement_revokes_existing_access(db_session, normal_user):
-    from app.features.users.user_repository import user_repository
+async def test_sync_user_reset_requirement_revokes_existing_access(async_db_session, async_normal_user):
+    from app.features.users.user_repository import async_user_repository
 
-    version = normal_user.auth_version
-    updated = user_repository.update(
-        db_session, db_obj=normal_user, obj_in={"password_change_required": True}
+    version = async_normal_user.auth_version
+    updated = await async_user_repository.update(
+        async_db_session, db_obj=async_normal_user, obj_in={"password_change_required": True}
     )
     assert updated.password_change_required is True
     assert updated.auth_version == version + 1

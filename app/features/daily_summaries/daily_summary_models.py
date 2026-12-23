@@ -1,6 +1,8 @@
+from datetime import date, datetime
+from decimal import Decimal
+
 from sqlalchemy import (
     CheckConstraint,
-    Column,
     Date,
     DateTime,
     ForeignKey,
@@ -9,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 
@@ -32,14 +35,14 @@ class DailySummary(Base):
         ),
     )
 
-    id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    apuration_date = Column(Date, nullable=False)
-    worked_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    accounted_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    expected_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    excess_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    authorized_excess_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    missing_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    waiver_minutes = Column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    apuration_date: Mapped[date] = mapped_column(Date, nullable=False)
+    worked_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    accounted_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    expected_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    excess_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    authorized_excess_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    missing_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    waiver_minutes: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))

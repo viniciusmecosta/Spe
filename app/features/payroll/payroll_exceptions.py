@@ -18,6 +18,11 @@ class PayrollAlreadyClosedError(DomainException):
         super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)
 
 
+class PayrollPendingAdjustmentsError(DomainException):
+    def __init__(self, detail: str = "Não é possível fechar a folha pois existem ajustes pendentes neste mês."):
+        super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 class PayrollReportGenerationError(DomainException):
     def __init__(self, detail: str):
         super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)

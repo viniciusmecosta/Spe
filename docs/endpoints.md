@@ -1,6 +1,6 @@
 # Endpoints da API (`/api/v1`)
 
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.141%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/) [![Pydantic](https://img.shields.io/badge/Pydantic-2.13%2B-E92063)](https://docs.pydantic.dev/) [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?logo=openapiinitiative&logoColor=white)](https://spec.openapis.org/oas/v3.1.0) [![Granian](https://img.shields.io/badge/Granian-2.8%2B-5A4FCF)](https://github.com/emmett-framework/granian) [![RFC 9457](https://img.shields.io/badge/Erros-RFC_9457-0052CC)](https://www.rfc-editor.org/rfc/rfc9457.html)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.162%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/) [![Pydantic](https://img.shields.io/badge/Pydantic-2.14%2B-E92063)](https://docs.pydantic.dev/) [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?logo=openapiinitiative&logoColor=white)](https://spec.openapis.org/oas/v3.1.0) [![Granian](https://img.shields.io/badge/Granian-2.8%2B-5A4FCF)](https://github.com/emmett-framework/granian) [![RFC 9457](https://img.shields.io/badge/Erros-RFC_9457-0052CC)](https://www.rfc-editor.org/rfc/rfc9457.html)
 
 Lista de todos os endpoints registrados pelos controllers do SPE em [`app/router.py`](../app/router.py). O schema OpenAPI 3.1 fica em `/api/v1/openapi.json` e o Swagger UI em `/docs`.
 
@@ -34,9 +34,9 @@ Controller: [`app/features/system/monitoring.py`](../app/features/system/monitor
 | Método | Rota | Permissão | O que faz |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/health` | Público | Retorna `status: "ok"`, nome da aplicação e versão (`APP_VERSION`). |
-| `GET` | `/api/v1/ready` | Público | Checa conexão com o PostgreSQL, fila de jobs e serviço de horário. |
-| `GET` | `/api/v1/operations` | `MAINTAINER` | Retorna contadores da fila `background_jobs`, status do banco e últimas rotinas. |
-| `POST` | `/api/v1/operations/jobs` | `MAINTAINER` | Enfileira manualmente `audit_open_records`, `send_daily_reports` ou `sync_holidays` (`202 Accepted`). |
+| `GET` | `/api/v1/ready` | Público | Confere a conexão com o PostgreSQL e se o schema está na última migração; responde `503` se não estiver. |
+| `GET` | `/api/v1/operations` | `MAINTAINER` | Retorna contadores e tarefas recentes da fila `background_jobs`, situação do banco e a última execução de cada rotina. |
+| `POST` | `/api/v1/operations/jobs` | `MAINTAINER` | Cria um envio manual: `BACKUP_EMAIL`, `BACKUP_TELEGRAM` ou `REPORT_TELEGRAM`, este com `start_date` e `end_date` (`202 Accepted`). |
 
 ## 2. Autenticação (`/api/v1/auth`)
 
@@ -59,7 +59,7 @@ Controller: [`app/features/users/user_router.py`](../app/features/users/user_rou
 | `GET` | `/api/v1/users/` | `MANAGER` | Lista usuários com paginação (`after_id`, `limit`), busca (`search`), filtro por `is_active` e `role`, e ordenação (`id`, `name`, `username`, `created_at`, `updated_at`). |
 | `POST` | `/api/v1/users/` | `MANAGER` | Cadastra usuário com perfil, expediente opcional e flag `password_change_required`. |
 | `GET` | `/api/v1/users/me` | `EMPLOYEE` | Retorna os dados do próprio usuário logado. |
-| `PUT` | `/api/v1/users/me` | `EMPLOYEE` | Atualiza dados cadastrais permitidos ao próprio usuário. |
+| `PUT` | `/api/v1/users/me` | `EMPLOYEE` | Atualiza nome, e-mail, endereço, data de nascimento e senha do próprio usuário. Para trocar a senha, o funcionário precisa enviar `current_password`; gestor e mantenedor não. |
 | `GET` | `/api/v1/users/{user_id}` | `EMPLOYEE` (próprio) / `MANAGER` | Busca um usuário pelo ID. |
 | `PUT` | `/api/v1/users/{user_id}` | `MANAGER` | Atualiza cadastro, status ativo, perfil, senha, biometria e `password_change_required`. |
 
@@ -82,8 +82,8 @@ Controller: [`app/features/time_records/time_record_router.py`](../app/features/
 | Método | Rota | Permissão | O que faz |
 | --- | --- | --- | --- |
 | `POST` | `/api/v1/time-records` | `EMPLOYEE` / `MANAGER` | Registra batida do próprio funcionário (`ManualTimeRecordCreate`) ou batida lançada por gestor para outro funcionário (`AdministrativeTimeRecordCreate`). |
-| `GET` | `/api/v1/time-records` | `EMPLOYEE` / `MANAGER` | Lista batidas filtradas por `scope` (`mine` ou `team`), `user_id`, `record_date`, `start_date`, `end_date`, `month`, `year`, `skip` e `limit`. |
-| `POST` | `/api/v1/time-records/{id}/type-transitions` | `EMPLOYEE` / `MANAGER` | Alterna o tipo da batida (`ENTRY` / `EXIT`) quando válido na sequência do dia e recalcula o resumo diário. |
+| `GET` | `/api/v1/time-records` | `EMPLOYEE` / `MANAGER` | Lista batidas por `user_id`, `start_date`, `end_date`, `skip` e `limit`. Sem `user_id`, retorna as do próprio usuário; só gestores consultam outra pessoa. |
+| `POST` | `/api/v1/time-records/{id}/type-transitions` | `EMPLOYEE` (próprio) / `MANAGER` | Alterna o tipo da batida (`ENTRY` / `EXIT`): a original é ignorada, uma nova é criada e o resumo diário é recalculado. |
 | `PATCH` | `/api/v1/time-records/{record_id}` | `MANAGER` | Altera horário ou tipo de uma batida com justificativa obrigatória. |
 | `DELETE` | `/api/v1/time-records/{record_id}` | `MANAGER` | Exclui logicamente uma batida exigindo `justification` (5 a 300 caracteres). |
 | `GET` | `/api/v1/time-records/{id}/timeline` | `MAINTAINER` | Mostra todo o histórico de edições de uma batida. |
@@ -101,7 +101,7 @@ Controller: [`app/features/adjustments/adjustment_router.py`](../app/features/ad
 | `POST` | `/api/v1/adjustments/{id}/attachments` | `EMPLOYEE` (autor) / `MANAGER` | Envia anexo (atestado ou comprovante) para a solicitação de ajuste. |
 | `GET` | `/api/v1/adjustments/{id}/download` | `EMPLOYEE` (autor) / `MANAGER` | Baixa o anexo da solicitação de ajuste. |
 | `GET` | `/api/v1/adjustments` | `EMPLOYEE` / `MANAGER` | Lista ajustes filtrando por `scope` (`mine` ou `team`), `month`, `year`, `status` (`PENDING`, `APPROVED`, `REJECTED`, `NOT_PENDING`), `order_by` e `order_direction`. |
-| `PUT` | `/api/v1/adjustments/{id}/review` | `MANAGER` | Aprova ou rejeita um ajuste (`decision: "APPROVED" \| "REJECTED"`) e recalcula o dia. |
+| `PUT` | `/api/v1/adjustments/{id}/review` | `MANAGER` | Aprova ou rejeita um ajuste (`status: "APPROVED" \| "REJECTED"`, com `comment` obrigatório na rejeição) e recalcula o dia. |
 | `DELETE` | `/api/v1/adjustments/{id}` | `MANAGER` | Exclui uma solicitação de ajuste informando `reason` na query. |
 | `PUT` | `/api/v1/adjustments/admin/{id}/revert-status` | `MAINTAINER` | Reverte o status de um ajuste já avaliado e recalcula a apuração do dia. |
 
@@ -123,11 +123,11 @@ Controller: [`app/features/payroll/payroll_router.py`](../app/features/payroll/p
 | Método | Rota | Permissão | O que faz |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/payroll/` | `MANAGER` | Lista os meses da folha no `year` informado (`OPEN` ou `CLOSED`). |
-| `POST` | `/api/v1/payroll/{year}/{month}/transitions` | `MANAGER` | Fecha (`action: "close"`) ou reabre (`action: "reopen"`, exigindo `observation`) a folha do mês. |
+| `POST` | `/api/v1/payroll/{year}/{month}/transitions` | `MANAGER` (fechar) / `MAINTAINER` (reabrir) | Fecha (`action: "CLOSE"`) ou reabre (`action: "REOPEN"`, exigindo `observation`) a folha. O fechamento responde `400` enquanto houver ajuste pendente no mês. |
 | `GET` | `/api/v1/payroll/{closure_id}/download-report` | `MANAGER` | Baixa o relatório salvo no fechamento `closure_id`. |
 | `POST` | `/api/v1/payroll/{closure_id}/legacy-report` | `MANAGER` | Anexa um relatório legado (`.xlsx` ou `.pdf`) a um fechamento. |
 
-## 9. Relatórios e dashboards (`/api/v1/reports` e `/api/v1/dashboard`)
+## 9. Relatórios e dashboards (`/api/v1/reports`, `/api/v1/dashboard` e `/api/v1/documents`)
 
 Controller: [`app/features/reports/report_router.py`](../app/features/reports/report_router.py). Detalhes em [`relatorios-e-excel.md`](relatorios-e-excel.md).
 
@@ -137,10 +137,12 @@ Controller: [`app/features/reports/report_router.py`](../app/features/reports/re
 | `GET` | `/api/v1/reports/my/dashboard` | `EMPLOYEE` | Retorna saldo do mês, horas trabalhadas e últimas batidas do funcionário. |
 | `GET` | `/api/v1/dashboard/manager` | `MANAGER` | Retorna os indicadores da equipe no dia (presentes, pendências e alertas). |
 | `GET` | `/api/v1/reports/history` | `EMPLOYEE` (próprio) / `MANAGER` | Retorna o histórico diário de batidas e saldos por `user_id`, `month` e `year`. |
-| `GET` | `/api/v1/reports/team-hours` | `MANAGER` | Retorna o total de horas trabalhadas pela equipe e por funcionário no mês/ano. |
+| `GET` | `/api/v1/reports/team-hours` | `MANAGER` ou usuário com `can_export_report` | Retorna o total de horas trabalhadas pela equipe e por funcionário no mês/ano. |
 | `GET` | `/api/v1/reports/user/{user_id}` | `EMPLOYEE` (próprio) / `MANAGER` | Retorna o relatório detalhado de um funcionário no mês/ano. |
-| `GET` | `/api/v1/reports/export/excel` | `MANAGER` | Baixa a planilha `.xlsx` do mês (`regenerate=true` disponível para `MAINTAINER`). |
+| `GET` | `/api/v1/reports/export/excel` | `MANAGER` ou usuário com `can_export_report` | Baixa a planilha `.xlsx` do mês (`regenerate=true` disponível para `MAINTAINER`). O funcionário autorizado só baixa o mês anterior, depois de fechado. |
 | `GET` | `/api/v1/reports/operational-export` | `MANAGER` | Baixa o JSON operacional do mês (`kind=marcacoes` individual ou coletivo, e `kind=jornada`). |
+| `GET` | `/api/v1/reports/aej-preview` | `MAINTAINER` | Baixa a prévia textual de jornada de um funcionário (`user_id`, `month`, `year`). Veja [`previa-jornada.md`](previa-jornada.md). |
+| `POST` | `/api/v1/documents/verify` | `MANAGER` | Confere a assinatura de um PDF, Excel ou JSON emitido pela API (`file`). |
 
 ## 10. Empresa, feriados e impressoras (`/api/v1/companies`, `/api/v1/holidays`, `/api/v1/printers`)
 
@@ -149,7 +151,7 @@ Controllers: [`company_router.py`](../app/features/companies/company_router.py),
 | Método | Rota | Permissão | O que faz |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/companies/` | `EMPLOYEE` | Retorna os dados da empresa e a URL da logo. |
-| `POST` | `/api/v1/companies/` | `MAINTAINER` | Cria o cadastro da empresa (CNPJ, razão social, endereço e tolerância). |
+| `POST` | `/api/v1/companies/` | `MAINTAINER` | Cria o cadastro da empresa (nome, CNPJ, endereço, telefone e impressora padrão). |
 | `PUT` | `/api/v1/companies/` | `MAINTAINER` | Atualiza os dados da empresa. |
 | `POST` | `/api/v1/companies/logo` | `MAINTAINER` | Envia e valida a imagem de logo da empresa. |
 | `GET` | `/api/v1/holidays/` | `EMPLOYEE` | Lista os feriados cadastrados. |
@@ -167,19 +169,19 @@ Controller: [`app/features/devices/device_router.py`](../app/features/devices/de
 
 | Método | Rota | Permissão / Chave | O que faz |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/devices/punch` | `X-Device-API-Key` | Registra a batida enviada pelo coletor biométrico e aciona a impressão do comprovante. |
-| `GET` | `/api/v1/devices/time` | `X-Device-API-Key` | Retorna o horário do servidor para acertar o relógio do coletor. |
-| `POST` | `/api/v1/devices/verify-manager` | `X-Device-API-Key` | Valida senha ou digital de gestor para abrir o menu administrativo no coletor. |
+| `POST` | `/api/v1/devices/punch` | `X-API-KEY` | Registra a batida enviada pelo coletor biométrico e aciona a impressão do comprovante. |
+| `GET` | `/api/v1/devices/time` | `X-API-KEY` | Retorna o horário do servidor para acertar o relógio do coletor. |
+| `POST` | `/api/v1/devices/verify-manager` | `X-API-KEY` | Valida senha ou digital de gestor para abrir o menu administrativo no coletor. |
 | `GET` | `/api/v1/device-credentials/` | `MAINTAINER` | Lista as credenciais cadastradas para os coletores. |
-| `POST` | `/api/v1/device-credentials/` | `MAINTAINER` | Cria uma credencial de coletor (`device_id` e secret exibido no cadastro). |
-| `PUT` | `/api/v1/device-credentials/{id}` | `MAINTAINER` | Edita a descrição, ativa/desativa ou troca o secret do coletor. |
+| `POST` | `/api/v1/device-credentials/` | `MAINTAINER` | Cria uma credencial de coletor (`name`, `key_type` e `api_key`). A chave é guardada só como hash e não aparece nas respostas. |
+| `PUT` | `/api/v1/device-credentials/{id}` | `MAINTAINER` | Altera o nome ou ativa/desativa a credencial. Para trocar a chave, crie outra credencial. |
 | `DELETE` | `/api/v1/device-credentials/{id}` | `MAINTAINER` | Exclui a credencial de um coletor. |
 | `GET` | `/api/v1/biometrics/available-sensor-indices` | `MANAGER` | Lista as posições livres na memória do sensor biométrico. |
 | `GET` | `/api/v1/firmware/` | `MAINTAINER` | Lista as versões de firmware OTA salvas. |
 | `POST` | `/api/v1/firmware/upload` | `MAINTAINER` | Faz upload de um arquivo `.bin` de firmware para uma `version`. |
 | `PUT` | `/api/v1/firmware/{version}` | `MAINTAINER` | Substitui o binário de uma versão de firmware existente. |
-| `GET` | `/api/v1/firmware/check` | `X-Device-API-Key` | Informa ao coletor qual é a versão mais recente de firmware disponível. |
-| `GET` | `/api/v1/firmware/download` | `X-Device-API-Key` | Baixa o arquivo `firmware_{version}.bin` para atualização OTA no ESP32. |
+| `GET` | `/api/v1/firmware/check` | `X-API-KEY` | Informa ao coletor qual é a versão mais recente de firmware disponível. |
+| `GET` | `/api/v1/firmware/download` | `X-API-KEY` | Baixa o arquivo `firmware_{version}.bin` para atualização OTA no ESP32. |
 
 ## 12. Auditoria e logs de rotinas (`/api/v1/audit` e `/api/v1/routine-logs`)
 

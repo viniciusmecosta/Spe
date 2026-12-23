@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.config import settings
 from app.core.exceptions import DailySummaryRecalculationError
 from app.database.errors import constraint_name
+from app.features.adjustments.adjustment_models import AdjustmentRequest
 from app.features.companies.company_models import Company
 from app.features.daily_summaries.daily_summary_models import DailySummary
 from app.features.daily_summaries.daily_summary_service import daily_summary_service
@@ -32,7 +33,7 @@ from app.features.system.backup_service import BackupService
 from app.features.time_records.time_record_models import TimeRecord
 from app.features.users.user_models import User, UserWorkScheduleConfig
 from app.shared import deps
-from app.shared.enums import RecordType, UserRole
+from app.shared.enums import AdjustmentStatus, AdjustmentType, RecordType, UserRole
 from app.shared.time_calculation_service import time_calculation_service
 from scripts.apply_sql_to_postgresql import apply_sql_file, restore_backup
 
@@ -387,7 +388,15 @@ async def test_encrypted_backup_roundtrip_preserves_values_and_summaries(
         session.add(
             Company(name=company_name, cnpj="synthetic", address="Synthetic address")
         )
-        session.add_all(punches(user.id))
+        records = punches(user.id)
+        adjustment = AdjustmentRequest(
+            user_id=user.id, adjustment_type=AdjustmentType.FORGOT_PUNCH,
+            target_date=records[0].record_datetime.date(), status=AdjustmentStatus.APPROVED,
+        )
+        session.add_all([*records, adjustment])
+        await session.flush()
+        records[0].source_adjustment_id = adjustment.id
+        adjustment.applied_time_record_id = records[0].id
         await session.commit()
         names = (
             (
@@ -406,6 +415,8 @@ async def test_encrypted_backup_roundtrip_preserves_values_and_summaries(
             name: await session.scalar(text(f'SELECT COUNT(*) FROM "{name}"'))
             for name in names
         }
+        deferrable = text("SELECT conname::text, condeferrable FROM pg_constraint ORDER BY 1")
+        constraints = (await session.execute(deferrable)).all()
     service = BackupService()
     data = tmp_path / "backup.sql"
     assert await asyncio.to_thread(
@@ -428,6 +439,10 @@ async def test_encrypted_backup_roundtrip_preserves_values_and_summaries(
         assert await session.scalar(select(Company.name)) == company_name
         assert (await session.scalar(select(DailySummary))).worked_minutes == 480
         assert await session.scalar(select(func.count()).select_from(TimeRecord)) == 2
+        restored = await session.scalar(select(AdjustmentRequest))
+        source = await session.get(TimeRecord, restored.applied_time_record_id)
+        assert source.source_adjustment_id == restored.id
+        assert (await session.execute(deferrable)).all() == constraints
         assert (
             await session.scalar(text("SELECT version_num FROM alembic_version"))
             == ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()

@@ -17,7 +17,7 @@ class OperationsService:
         self.db = db
 
     @staticmethod
-    def expected_revision() -> str:
+    def expected_revision() -> str | None:
         config = Config(str(ROOT_DIR / 'alembic.ini'))
         config.set_main_option('script_location', str(ROOT_DIR / 'alembic'))
         return ScriptDirectory.from_config(config).get_current_head()

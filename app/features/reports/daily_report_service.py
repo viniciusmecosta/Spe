@@ -45,7 +45,7 @@ class DailyReportService:
 
             anomalies_list = await anomaly_service.get_anomalies(session, target_date, target_date)
 
-            names = {user.id: user.name for _, user in records}
+            names = {user.id: user.name or "" for _, user in records}
             names.update({a.user_id: a.user_name for a in anomalies_list})
             report_names = build_report_names(names)
             anomalies_descriptions = [f"{report_names[a.user_id]}: {a.description}" for a
@@ -55,7 +55,7 @@ class DailyReportService:
                 return template_service.get_daily_report_html(day_name, formatted_date, False, {},
                                                               anomalies_descriptions)
 
-            user_activity = {}
+            user_activity: dict[str, list] = {}
             for record, user in records:
                 short_name = report_names[user.id]
                 if short_name not in user_activity:

@@ -1,6 +1,7 @@
 import re
 from datetime import date
 from io import BytesIO
+from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -211,7 +212,7 @@ class ExcelWorkbookBuilder:
         ws.cell(row=note_row3, column=1).font = self.font_italic
         ws.append([""])
 
-    def _merge_for_table(self, ws, row, merges: list[int], texts: list[any], font, alignment, fill=None, borders=True):
+    def _merge_for_table(self, ws, row, merges: list[int], texts: list[Any], font, alignment, fill=None, borders=True):
         col = 1
         for i, width in enumerate(merges):
             end_col = col + width - 1

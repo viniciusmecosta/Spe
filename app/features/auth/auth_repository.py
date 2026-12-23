@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import cast
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.auth.auth_models import RefreshToken
@@ -56,9 +57,9 @@ class AuthRepository:
             .limit(batch_size)
             .with_for_update(skip_locked=True)
         )
-        result = await db.execute(
+        result = cast(CursorResult, await db.execute(
             delete(RefreshToken).where(RefreshToken.id.in_(expired))
-        )
+        ))
         return result.rowcount
 
     def add(self, db: AsyncSession, token: RefreshToken) -> None:

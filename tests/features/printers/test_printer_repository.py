@@ -2,35 +2,35 @@ from unittest.mock import MagicMock
 
 import pytest
 from app.features.printers.printer_models import Printer
-from app.features.printers.printer_repository import AsyncPrinterRepository, PrinterRepository
+from app.features.printers.printer_repository import AsyncPrinterRepository
 from app.features.printers.printer_schemas import PrinterCreate, PrinterUpdate
 
 
-def test_printer_repository(db_session, company):
-    repo = PrinterRepository()
+async def test_printer_repository(async_db_session, company):
+    repo = AsyncPrinterRepository()
 
-    created = repo.create(
-        db_session,
+    created = await repo.create(
+        async_db_session,
         obj_in=PrinterCreate(name="Repo Printer", address="192.168.1.100", status=True, paper_width=80,
                              company_id=company.id)
     )
     assert created.id is not None
 
-    by_id = repo.get_by_id(db_session, created.id)
+    by_id = await repo.get_by_id(async_db_session, created.id)
     assert by_id is not None
 
-    all_p = repo.get_all(db_session)
+    all_p = await repo.get_all(async_db_session)
     assert len(all_p) >= 1
 
-    updated = repo.update(db_session, db_obj=created, obj_in=PrinterUpdate(name="Repo Printer Updated"))
+    updated = await repo.update(async_db_session, db_obj=created, obj_in=PrinterUpdate(name="Repo Printer Updated"))
     assert updated.name == "Repo Printer Updated"
 
-    updated_dict = repo.update(db_session, db_obj=created, obj_in={"name": "Repo Printer Dict"})
+    updated_dict = await repo.update(async_db_session, db_obj=created, obj_in={"name": "Repo Printer Dict"})
     assert updated_dict.name == "Repo Printer Dict"
 
-    deleted = repo.delete(db_session, created.id)
+    deleted = await repo.delete(async_db_session, created.id)
     assert deleted is True
-    assert repo.delete(db_session, 99999) is False
+    assert (await repo.delete(async_db_session, 99999)) is False
 
 
 @pytest.mark.asyncio

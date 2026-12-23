@@ -1,4 +1,7 @@
-from sqlalchemy import Column, Date, Integer, String
+import datetime as dt
+
+from sqlalchemy import Date, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 
@@ -6,6 +9,6 @@ from app.database.base import Base
 class Holiday(Base):
     __tablename__ = "holidays"
 
-    id = Column(Integer, primary_key=True, index=True)
-    date = Column(Date, unique=True, nullable=False)
-    name = Column(String, nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    date: Mapped[dt.date] = mapped_column(Date, unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)

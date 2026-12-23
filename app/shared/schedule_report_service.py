@@ -71,7 +71,7 @@ def format_schedule_time_interval(schedule) -> str | None:
 
 
 def group_schedules_by_interval(schedules) -> dict[str, list[int]]:
-    grouped = {}
+    grouped: dict[str, list[int]] = {}
     for schedule in schedules:
         time_interval = format_schedule_time_interval(schedule)
         if time_interval:

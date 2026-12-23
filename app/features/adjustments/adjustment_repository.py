@@ -1,11 +1,11 @@
 from datetime import date
 from typing import Any
 
-from sqlalchemy import and_, delete, desc, func, select
+from sqlalchemy import and_, delete, desc, exists, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
-from app.database.repository import AsyncBaseRepository, BaseRepository
+from app.database.repository import AsyncBaseRepository
 from app.database.unit_of_work import persist_changes
 from app.features.adjustments.adjustment_models import (
     AdjustmentAttachment,
@@ -78,166 +78,6 @@ def _build_adjustments_stmt(
     )
     stmt = stmt.order_by(desc(order_column) if order_direction == "desc" else order_column)
     return stmt.offset(skip).limit(limit)
-
-
-class AdjustmentRepository(BaseRepository[AdjustmentRequest, AdjustmentRequestCreate, Any]):
-    def __init__(self):
-        super().__init__(AdjustmentRequest)
-
-    def create(
-        self,
-        db: Session,
-        obj_in: AdjustmentRequestCreate | None = None,
-        user_id: int | None = None,
-    ) -> AdjustmentRequest:
-        assert obj_in is not None
-        db_obj = _build_adjustment_model(obj_in, user_id)
-        db.add(db_obj)
-        db.commit()
-        db.refresh(db_obj)
-        return db_obj
-
-    def get(self, db: Session, id: Any) -> AdjustmentRequest | None:
-        stmt = (
-            select(AdjustmentRequest)
-            .options(
-                selectinload(AdjustmentRequest.user),
-                selectinload(AdjustmentRequest.manager),
-                selectinload(AdjustmentRequest.attachments),
-            )
-            .where(
-                AdjustmentRequest.id == id,
-                AdjustmentRequest.deleted_at.is_(None),
-            )
-        )
-        return db.scalars(stmt).first()
-
-    def get_all_by_user(
-        self,
-        db: Session,
-        user_id: int,
-        skip: int = 0,
-        limit: int = 100,
-        month: int | None = None,
-        year: int | None = None,
-        status: str | None = None,
-        order_by: str = "created_at",
-        order_direction: str = "desc",
-    ) -> list[AdjustmentRequest]:
-        stmt = _build_adjustments_stmt(
-            user_id=user_id,
-            skip=skip,
-            limit=limit,
-            month=month,
-            year=year,
-            status=status,
-            order_by=order_by,
-            order_direction=order_direction,
-        )
-        return list(db.scalars(stmt).all())
-
-    def get_all(
-        self,
-        db: Session,
-        skip: int = 0,
-        limit: int = 100,
-        month: int | None = None,
-        year: int | None = None,
-        status: str | None = None,
-        order_by: str = "created_at",
-        order_direction: str = "desc",
-    ) -> list[AdjustmentRequest]:
-        stmt = _build_adjustments_stmt(
-            skip=skip,
-            limit=limit,
-            month=month,
-            year=year,
-            status=status,
-            order_by=order_by,
-            order_direction=order_direction,
-        )
-        return list(db.scalars(stmt).all())
-
-    def count_pending(self, db: Session, from_date: date | None = None) -> int:
-        stmt = (
-            select(func.count())
-            .select_from(AdjustmentRequest)
-            .where(
-                AdjustmentRequest.status == AdjustmentStatus.PENDING,
-                AdjustmentRequest.deleted_at.is_(None),
-            )
-        )
-        if from_date:
-            stmt = stmt.where(AdjustmentRequest.target_date >= from_date)
-        return db.scalar(stmt) or 0
-
-    def get_waivers_by_user_and_date(
-        self, db: Session, user_id: int, target_date: date
-    ) -> list[AdjustmentRequest]:
-        stmt = (
-            select(AdjustmentRequest)
-            .options(
-                selectinload(AdjustmentRequest.user),
-                selectinload(AdjustmentRequest.manager),
-                selectinload(AdjustmentRequest.attachments),
-            )
-            .where(
-                and_(
-                    AdjustmentRequest.user_id == user_id,
-                    AdjustmentRequest.target_date == target_date,
-                    AdjustmentRequest.adjustment_type == AdjustmentType.WAIVER,
-                    AdjustmentRequest.status.in_([AdjustmentStatus.PENDING, AdjustmentStatus.APPROVED]),
-                    AdjustmentRequest.deleted_at.is_(None),
-                )
-            )
-        )
-        return list(db.scalars(stmt).all())
-
-    def update_status(
-        self,
-        db: Session,
-        db_obj: AdjustmentRequest,
-        status: AdjustmentStatus,
-        manager_id: int,
-        comment: str | None = None,
-    ) -> AdjustmentRequest:
-        db_obj.status = status
-        db_obj.manager_id = manager_id
-        db_obj.manager_comment = comment
-        db_obj.reviewed_at = get_local_time()
-        db.add(db_obj)
-        db.commit()
-        db.refresh(db_obj)
-        return db_obj
-
-    def create_attachment(
-        self, db: Session, request_id: int, file_path: str, file_type: str
-    ) -> AdjustmentAttachment:
-        db_attachment = AdjustmentAttachment(
-            adjustment_request_id=request_id,
-            file_path=file_path,
-            file_type=file_type,
-        )
-        db.add(db_attachment)
-        db.commit()
-        db.refresh(db_attachment)
-        return db_attachment
-
-    def soft_delete(self, db: Session, id: int, user_id: int):
-        db_obj = self.get(db, id)
-        if db_obj:
-            db_obj.deleted_at = get_local_time()
-            db_obj.deleted_by = user_id
-            db.add(db_obj)
-            db.commit()
-
-    def delete(self, db: Session, id: int):
-        db_obj = self.get(db, id)
-        if db_obj is None:
-            return
-        db.execute(delete(AdjustmentAttachment).where(AdjustmentAttachment.adjustment_request_id == id))
-        db.delete(db_obj)
-        db.commit()
 
 
 class AsyncAdjustmentRepository(AsyncBaseRepository[AdjustmentRequest, AdjustmentRequestCreate, Any]):
@@ -345,6 +185,14 @@ class AsyncAdjustmentRepository(AsyncBaseRepository[AdjustmentRequest, Adjustmen
         result = await db.scalar(stmt)
         return result or 0
 
+    async def has_pending_in_month(self, db: AsyncSession, month: int, year: int) -> bool:
+        return bool(await db.scalar(select(exists().where(
+            AdjustmentRequest.status == AdjustmentStatus.PENDING,
+            AdjustmentRequest.deleted_at.is_(None),
+            extract("month", AdjustmentRequest.target_date) == month,
+            extract("year", AdjustmentRequest.target_date) == year,
+        ))))
+
     async def get_waivers_by_user_and_date(
             self, db: AsyncSession, user_id: int, target_date: date
     ) -> list[AdjustmentRequest]:
@@ -415,5 +263,4 @@ class AsyncAdjustmentRepository(AsyncBaseRepository[AdjustmentRequest, Adjustmen
         await persist_changes(db)
 
 
-adjustment_repository = AdjustmentRepository()
 async_adjustment_repository = AsyncAdjustmentRepository()

@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, HTTPException, UploadFile, status
 from sqlalchemy import select
@@ -113,6 +113,12 @@ class AdjustmentService:
                 f"Limite máximo de 10 horas de abono por dia excedido. Horas disponíveis para esta data: {remaining}h."
             )
 
+    async def _validate_waiver_reactivation(self, db: AsyncSession, request: AdjustmentRequest) -> None:
+        # Abonos rejeitados saem da soma do dia; ao voltar, precisam caber no limite de novo.
+        if (request.adjustment_type == AdjustmentType.WAIVER and request.status == AdjustmentStatus.REJECTED
+                and request.amount_hours):
+            await self._validate_waiver_limit(db, request.user_id, request.target_date, request.amount_hours)
+
     async def _build_response(self, session: AsyncSession, adjustment: AdjustmentRequest) -> AdjustmentRequestResponse:
         enriched = await self._enrich_adjustments_with_records(session, [adjustment])
         response = AdjustmentRequestResponse.model_validate(enriched[0])
@@ -120,10 +126,7 @@ class AdjustmentService:
         return response
 
     async def _validate_period_open(self, session: AsyncSession, target_date: date) -> None:
-        if hasattr(payroll_service, "async_validate_period_open"):
-            await payroll_service.async_validate_period_open(session, target_date)
-        else:
-            payroll_service.validate_period_open(session, target_date)
+        await payroll_service.async_validate_period_open(session, target_date)
 
     async def list_adjustments(
             self, current_user: User, scope: Literal["mine", "team"] = "mine",
@@ -131,7 +134,7 @@ class AdjustmentService:
             year: int | None = None, status: str | None = None,
             order_by: str = "created_at", order_direction: str = "desc",
     ) -> list[AdjustmentRequest]:
-        filters = {"skip": skip, "limit": limit, "month": month, "year": year, "status": status,
+        filters: dict[str, Any] = {"skip": skip, "limit": limit, "month": month, "year": year, "status": status,
                    "order_by": order_by, "order_direction": order_direction}
         if scope == "mine":
             return await self.get_my_enriched(user_id=current_user.id, **filters)
@@ -308,6 +311,7 @@ class AdjustmentService:
 
         if request.status == AdjustmentStatus.APPROVED and request.adjustment_type != AdjustmentType.DAILY_EXCESS:
             return await self._build_response(session, request)
+        await self._validate_waiver_reactivation(session, request)
         old_data = serialize_model(request)
         if request.adjustment_type == AdjustmentType.WAIVER:
             if not request.attachments:
@@ -375,6 +379,7 @@ class AdjustmentService:
 
         if old_status == new_status:
             return await self._build_response(session, request)
+        await self._validate_waiver_reactivation(session, request)
 
         if old_status == AdjustmentStatus.APPROVED and new_status in [AdjustmentStatus.PENDING,
                                                                       AdjustmentStatus.REJECTED]:

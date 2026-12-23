@@ -745,20 +745,6 @@ def test_adjustment_service_repo_property(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_validate_period_open_sync_fallback(mocker, async_db_mock):
-    from app.features.payroll.payroll_service import PayrollService, payroll_service
-    mocker.patch.object(payroll_service, "validate_period_open")
-    orig_async = getattr(PayrollService, "async_validate_period_open", None)
-    try:
-        delattr(PayrollService, "async_validate_period_open")
-        await adjustment_service._validate_period_open(async_db_mock, date(2026, 8, 1))
-        payroll_service.validate_period_open.assert_called_once()
-    finally:
-        if orig_async is not None:
-            PayrollService.async_validate_period_open = orig_async
-
-
-@pytest.mark.asyncio
 async def test_adjustment_actions_and_upload_edge_cases(async_db_mock, mocker):
     from app.core.exceptions import DomainException
     from app.features.adjustments.adjustment_actions import (

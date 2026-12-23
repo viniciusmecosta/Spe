@@ -311,6 +311,31 @@ async def test_success_cleans_only_confirmed_attachments_and_scheduled_cleanup_r
     assert all((path / 'pending.log').read_text() == status for status, path in retained.items())
 
 
+@pytest.mark.parametrize('environment', ['prod', 'dev'])
+async def test_expired_finished_jobs_are_purged_with_attachments(pg_session_factory, tmp_path, monkeypatch, environment):
+    from app.features.system.notification_jobs import purge_expired_jobs
+
+    monkeypatch.setattr(settings, 'ENVIRONMENT', environment)
+    expired = job_queue.utc_now() - timedelta(days=settings.ROUTINE_LOG_RETENTION_DAYS + 1)
+    paths = {}
+    async with pg_session_factory() as session:
+        for name, status, finished_at in (
+            ('expired', 'FAILED', expired), ('recent', 'FAILED', job_queue.utc_now()), ('waiting', 'PENDING', None),
+        ):
+            job = await job_queue.enqueue(session, 'NOTIFICATION', {})
+            job.status, job.finished_at, job.created_at = status, finished_at, expired
+            await session.flush()
+            paths[name] = tmp_path / '.delivery_queue' / str(job.id)
+            paths[name].mkdir(parents=True)
+        await session.commit()
+    await purge_expired_jobs()
+    kept = {'recent', 'waiting'} if environment == 'prod' else set(paths)
+    assert {name for name, path in paths.items() if path.exists()} == kept
+    async with pg_session_factory() as session:
+        remaining = {str(item) for item in (await session.scalars(select(BackgroundJob.id))).all()}
+    assert remaining == {paths[name].name for name in kept}
+
+
 async def test_disabled_worker_does_not_claim_queued_work(pg_session_factory, monkeypatch):
     from app.core.config import settings
     job_id = await ready_job(pg_session_factory, [part()])

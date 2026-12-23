@@ -6,7 +6,10 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 from test_api_workflows import api
 
-from app.features.adjustments.adjustment_models import AdjustmentRequest
+from app.features.adjustments.adjustment_models import (
+    AdjustmentAttachment,
+    AdjustmentRequest,
+)
 from app.features.daily_summaries.daily_summary_models import DailySummary
 from app.shared.daily_excess_service import daily_excess_service
 from app.shared.enums import AdjustmentStatus, AdjustmentType
@@ -57,7 +60,7 @@ async def test_approved_waivers_accumulate_and_recalculate_excess(api, pg_sessio
             AdjustmentRequest.status == AdjustmentStatus.PENDING, AdjustmentRequest.deleted_at.is_(None),
         ))
         assert excess.amount_hours == 0.5
-        await daily_excess_service.evaluate_user_day_async(session, user_id, date.fromisoformat(day))
+        await session.run_sync(daily_excess_service.evaluate_user_day_sync, user_id, date.fromisoformat(day))
         await session.flush()
         recalculated = await session.scalar(select(AdjustmentRequest).where(
             AdjustmentRequest.user_id == user_id, AdjustmentRequest.adjustment_type == AdjustmentType.DAILY_EXCESS,
@@ -118,3 +121,29 @@ async def test_only_active_approved_waivers_count_without_punches(api, pg_sessio
             AdjustmentRequest.deleted_at.is_(None),
         ))
         assert excess is None
+
+
+async def test_reactivated_waiver_respects_daily_limit(api, pg_session_factory):
+    user_id = await api.create_employee()
+    day = date(2026, 9, 29)
+    async with pg_session_factory() as session:
+        rejected, approved, legacy = (
+            AdjustmentRequest(user_id=user_id, adjustment_type=AdjustmentType.WAIVER, target_date=day,
+                              amount_minutes=minutes, status=status)
+            for minutes, status in ((600, AdjustmentStatus.REJECTED), (600, AdjustmentStatus.APPROVED),
+                                    (None, AdjustmentStatus.REJECTED))
+        )
+        session.add_all([rejected, approved, legacy])
+        await session.flush()
+        session.add_all(AdjustmentAttachment(adjustment_request_id=item.id, file_path='a.pdf',
+                                             file_type='application/pdf') for item in (rejected, legacy))
+        await session.commit()
+        rejected_id, approved_id, legacy_id = rejected.id, approved.id, legacy.id
+    approve = {'status': 'APPROVED', 'comment': 'Revisao sintetica'}
+    await api.request('PUT', f'/adjustments/{rejected_id}/review', 400, json=approve)
+    for status in ('APPROVED', 'PENDING'):
+        await api.request('PUT', f'/adjustments/admin/{rejected_id}/revert-status', 400,
+                          json={'status': status, 'comment': 'Revisao sintetica'})
+    await api.request('PUT', f'/adjustments/{legacy_id}/review', json=approve)
+    await api.request('DELETE', f'/adjustments/{approved_id}', params={'reason': 'Exclusao sintetica'})
+    await api.request('PUT', f'/adjustments/{rejected_id}/review', json=approve)

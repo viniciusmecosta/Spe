@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from app.features.holidays.holiday_models import Holiday
 from app.features.system.audit_service import audit_service, serialize_model
 from app.features.system.system_models import AuditLog
-from app.features.system.system_repository import audit_repository
+from app.features.system.system_repository import async_audit_repository
 from app.features.system.system_schemas import AuditLogCreate
 from app.features.users.user_models import User
 from app.shared.enums import UserRole
@@ -29,10 +29,10 @@ def test_serialize_regular_model():
     assert res == {"name": "Custom", "value": 100}
 
 
-def test_prepare_raw_data_with_both_model_and_data(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
+async def test_prepare_raw_data_with_both_model_and_data(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
     holiday = Holiday(id=5, name="Natal", date=date(2026, 12, 25))
-    audit_service.log_change(
+    await audit_service.async_log_change(
         db_session_mock,
         user_id=2,
         action="UPDATE_HOLIDAY",
@@ -147,10 +147,10 @@ def test_serialize_model_ignores_relationships():
     assert "holidays" not in res
 
 
-def test_log(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
+async def test_log(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
     mock_create.return_value = "mock_audit_log"
-    result = audit_service.log(
+    result = await audit_service.async_log(
         db_session_mock,
         42,
         "UPDATE",
@@ -172,14 +172,14 @@ def test_log(db_session_mock, mocker):
     assert kwargs["obj_in"].new_data == {"name": "New"}
 
 
-def test_log_change_diff(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
+async def test_log_change_diff(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
     mock_create.return_value = "created_log"
 
     old_user = User(id=1, username="old_user", name="Old User", role=UserRole.EMPLOYEE)
     new_user = User(id=1, username="old_user", name="New User", role=UserRole.MANAGER)
 
-    res = audit_service.log_change(
+    res = await audit_service.async_log_change(
         db_session_mock,
         user_id=10,
         action="UPDATE_USER",
@@ -198,10 +198,10 @@ def test_log_change_diff(db_session_mock, mocker):
     assert kwargs["obj_in"].new_data == {"name": "New User", "role": "MANAGER"}
 
 
-def test_log_change_create_only(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
+async def test_log_change_create_only(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
     holiday = Holiday(id=5, name="Natal", date=date(2026, 12, 25))
-    audit_service.log_change(
+    await audit_service.async_log_change(
         db_session_mock,
         user_id=2,
         action="CREATE_HOLIDAY",
@@ -217,10 +217,10 @@ def test_log_change_create_only(db_session_mock, mocker):
     assert kwargs["obj_in"].new_data["date"] == "2026-12-25"
 
 
-def test_log_change_delete_only(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
+async def test_log_change_delete_only(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
     holiday = Holiday(id=5, name="Natal", date=date(2026, 12, 25))
-    audit_service.log_change(
+    await audit_service.async_log_change(
         db_session_mock,
         user_id=2,
         action="DELETE_HOLIDAY",
@@ -235,10 +235,10 @@ def test_log_change_delete_only(db_session_mock, mocker):
     assert kwargs["obj_in"].new_data is None
 
 
-def test_log_change_explicit_entity_and_id(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
+async def test_log_change_explicit_entity_and_id(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
     holiday = Holiday(id=5, name="Natal", date=date(2026, 12, 25))
-    audit_service.log_change(
+    await audit_service.async_log_change(
         db_session_mock,
         user_id=2,
         action="CUSTOM_ACTION",
@@ -253,9 +253,9 @@ def test_log_change_explicit_entity_and_id(db_session_mock, mocker):
     assert kwargs["obj_in"].entity_id == 999
 
 
-def test_log_change_fallbacks(db_session_mock, mocker):
-    mock_create = mocker.patch("app.features.system.audit_service.audit_repository.create")
-    audit_service.log_change(
+async def test_log_change_fallbacks(db_session_mock, mocker):
+    mock_create = mocker.patch("app.features.system.audit_service.async_audit_repository.create")
+    await audit_service.async_log_change(
         db_session_mock,
         user_id=3,
         action="SYSTEM_EVENT",
@@ -291,7 +291,7 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_get_logs(db_session_mock, mocker):
-    mock_get_logs = mocker.patch("app.features.system.audit_service.audit_repository.get_logs")
+    mock_get_logs = mocker.patch("app.features.system.audit_service.async_audit_repository.get_logs")
     mock_get_logs.return_value = ["log1", "log2"]
     start = date(2023, 1, 1)
     end = date(2023, 12, 31)
@@ -316,7 +316,7 @@ async def test_get_logs(db_session_mock, mocker):
     )
 
 
-def test_audit_repository_create(db_session_mock):
+async def test_audit_repository_create(async_db_mock):
     obj_in = AuditLogCreate(
         user_id=1,
         action="TEST_ACTION",
@@ -325,7 +325,7 @@ def test_audit_repository_create(db_session_mock):
         old_data={"name": "Old"},
         new_data={"name": "New"}
     )
-    res = audit_repository.create(db_session_mock, obj_in=obj_in)
+    res = await async_audit_repository.create(async_db_mock, obj_in=obj_in)
     assert isinstance(res, AuditLog)
     assert res.user_id == 1
     assert res.action == "TEST_ACTION"
@@ -333,42 +333,9 @@ def test_audit_repository_create(db_session_mock):
     assert res.entity_id == 10
     assert res.old_data == {"name": "Old"}
     assert res.new_data == {"name": "New"}
-    db_session_mock.add.assert_called_once()
-    db_session_mock.commit.assert_called_once()
-    db_session_mock.refresh.assert_called_once()
-
-
-def test_audit_repository_get_logs():
-    db_mock = MagicMock()
-    query_mock = MagicMock()
-    db_mock.query.return_value = query_mock
-    query_mock.filter.return_value = query_mock
-    query_mock.order_by.return_value = query_mock
-    query_mock.offset.return_value = query_mock
-    query_mock.limit.return_value = query_mock
-    query_mock.all.return_value = ["audit1", "audit2"]
-
-    res_asc = audit_repository.get_logs(
-        db_mock,
-        action="LOGIN",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 31),
-        order_by="asc",
-        skip=5,
-        limit=20
-    )
-    assert res_asc == ["audit1", "audit2"]
-
-    res_desc = audit_repository.get_logs(
-        db_mock,
-        action=None,
-        start_date=None,
-        end_date=None,
-        order_by="desc",
-        skip=0,
-        limit=100
-    )
-    assert res_desc == ["audit1", "audit2"]
+    async_db_mock.add.assert_called_once()
+    async_db_mock.commit.assert_called_once()
+    async_db_mock.refresh.assert_called_once()
 
 
 @pytest.mark.asyncio

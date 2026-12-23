@@ -107,8 +107,7 @@ class TrustedTimeService:
             response = self._request_ntp_from_servers(client)
             with self._ntp_lock:
                 if response:
-                    utc_ntp = datetime.fromtimestamp(response.tx_time, ZoneInfo("UTC"))
-                    self._ntp_offset = (utc_ntp - now_utc_locked).total_seconds()
+                    self._ntp_offset = response.offset
                     self._last_ntp_sync = now_utc_locked
                 else:
                     raise NTPException("NTP_FAILED")

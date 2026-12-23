@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.system.system_repository import (
     AsyncAuditRepository,
     async_audit_repository,
-    audit_repository,
 )
 from app.features.system.system_schemas import AuditLogCreate
 from app.shared import deps
@@ -80,29 +79,6 @@ class AuditService:
     def repo(self) -> AsyncAuditRepository:
         return self._repo if self._repo is not None else async_audit_repository
 
-    def log(
-            self,
-            db: Any | None = None,
-            user_id: int | None = None,
-            action: str = "",
-            *,
-            entity: str,
-            entity_id: int,
-            old_data: dict | None = None,
-            new_data: dict | None = None,
-    ):
-        session = db if db is not None else self.db
-        assert session is not None
-        obj_in = AuditLogCreate(
-            user_id=user_id,
-            action=action,
-            entity=entity,
-            entity_id=entity_id,
-            old_data=old_data,
-            new_data=new_data
-        )
-        return audit_repository.create(session, obj_in=obj_in)
-
     def _prepare_raw_data(self, model: Any | None, data: dict | None) -> dict | None:
         raw = serialize_model(model) if model is not None else {}
         if data:
@@ -158,32 +134,6 @@ class AuditService:
         final_old, final_new = self._compute_final_data(raw_old, raw_new)
         return session, resolved_entity, resolved_id, final_old, final_new
 
-    def log_change(
-        self,
-        db: Any | None = None,
-        user_id: int | None = None,
-        action: str = "",
-        *,
-        entity: str | None = None,
-        entity_id: int | None = None,
-        old_model: Any | None = None,
-        new_model: Any | None = None,
-        old_data: dict | None = None,
-        new_data: dict | None = None,
-    ):
-        session, resolved_entity, resolved_id, final_old, final_new = self._prepare_change_log_args(
-            db, entity, entity_id, old_model, new_model, old_data, new_data
-        )
-        return self.log(
-            session,
-            user_id=user_id,
-            action=action,
-            entity=resolved_entity,
-            entity_id=resolved_id,
-            old_data=final_old,
-            new_data=final_new,
-        )
-
     def _preserve_schedule_period(
         self, old_data: dict, new_data: dict, actual_old: dict, actual_new: dict
     ) -> None:
@@ -208,12 +158,7 @@ class AuditService:
                  order_by: str = "desc", skip: int = 0, limit: int = 100):
         session = db if db is not None else self.db
         assert session is not None
-        if hasattr(session, "sync_session"):
-            return await self.repo.get_logs(
-                session, action=action, start_date=start_date, end_date=end_date,
-                order_by=order_by, skip=skip, limit=limit
-            )
-        return audit_repository.get_logs(
+        return await self.repo.get_logs(
             session, action=action, start_date=start_date, end_date=end_date,
             order_by=order_by, skip=skip, limit=limit
         )

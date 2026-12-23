@@ -2,6 +2,7 @@ import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import event, func, inspect, select
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.exceptions import DailySummaryRecalculationError
+from app.database.base import Base
 from app.database.payroll_lock import lock_payroll_periods
 from app.features.adjustments.adjustment_models import AdjustmentRequest
 from app.features.daily_summaries.daily_summary_models import DailySummary
@@ -85,7 +87,7 @@ def schedule_days(
     reset_excess_days: set[tuple[int, date]] | None = None,
 ) -> asyncio.Task[bool] | None:
     if not days:
-        return
+        return None
     reset_days = reset_excess_days or set()
     try:
         loop = asyncio.get_running_loop()
@@ -94,9 +96,9 @@ def schedule_days(
             asyncio.run_coroutine_threadsafe(
                 recalculate_changed_days(days, reset_days), _dispatch_loop
             )
-            return
+            return None
         _sync_executor.submit(asyncio.run, recalculate_changed_days(days, reset_days))
-        return
+        return None
     task = loop.create_task(recalculate_changed_days(days, reset_days))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
@@ -141,7 +143,7 @@ def _local_day(value: datetime) -> date:
     return value.astimezone(ZoneInfo(settings.TIMEZONE)).date()
 
 
-def _old_row(session: Session, source: object) -> dict | None:
+def _old_row(session: Session, source: Base) -> dict | None:
     model = type(source)
     source_id = getattr(source, "id", None)
     if source_id is None:
@@ -227,11 +229,10 @@ def _scopes(
     return _source_scopes(source, old, deleted, handler) if handler else set()
 
 
-def _reopening_scopes(source: PayrollClosure, old: dict | None) -> set[tuple[None, date, date]]:
-    is_reopening = old and old["is_closed"] and (
-        not source.is_closed or source.deleted_at is not None
-    )
-    return {_scope_for_reopening(old)} if is_reopening else set()
+def _reopening_scopes(source: PayrollClosure, old: dict | None) -> set[tuple[int | None, date, date]]:
+    if old and old["is_closed"] and (not source.is_closed or source.deleted_at is not None):
+        return {_scope_for_reopening(old)}
+    return set()
 
 
 def _schedule_scopes(session, source, old, deleted):
@@ -267,7 +268,7 @@ def _collect_changes(session: Session, sources, *, deleted: bool = False):
             continue
         old = _old_row(session, source) if deleted else None
         if not deleted and source in session.dirty:
-            state = inspect(source)
+            state: Any = inspect(source)
             relevant = any(
                 state.attrs[field].history.has_changes()
                 for field in RELEVANT_FIELDS[type(source)]
@@ -357,7 +358,3 @@ def register_daily_summary_events() -> None:
     ):
         if not event.contains(Session, name, listener):
             event.listen(Session, name, listener)
-
-
-register_change_tracking = register_daily_summary_events
-register_daily_summary_dispatch = register_daily_summary_events

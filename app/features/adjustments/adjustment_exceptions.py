@@ -44,7 +44,7 @@ class InvalidAttachmentFormatError(DomainException):
 
 
 class CorruptedAttachmentError(DomainException):
-    def __init__(self, detail: str = "O conteúdo do arquivo não corresponde à extensão ou está corrompido."):
+    def __init__(self, detail: str | list = "O conteúdo do arquivo não corresponde à extensão ou está corrompido."):
         super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)
 
 

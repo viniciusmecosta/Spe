@@ -38,26 +38,26 @@ def isolate_response_serialization(mocker):
 
 @pytest.fixture
 def mock_user_repo():
-    with patch("app.features.time_records.time_record_service.user_repository") as mock:
+    with patch("app.features.time_records.time_record_service.async_user_repository", new_callable=AsyncMock) as mock:
         yield mock
 
 
 @pytest.fixture
 def mock_time_record_repo():
-    with patch("app.features.time_records.time_record_service.time_record_repository") as mock:
-        with patch("app.features.time_records.time_record_admin_service.time_record_repository", new=mock):
+    with patch("app.features.time_records.time_record_service.async_time_record_repository", new_callable=AsyncMock) as mock:
+        with patch("app.features.time_records.time_record_admin_service.async_time_record_repository", new=mock):
             yield mock
 
 
 @pytest.fixture
 def mock_payroll_service():
-    with patch("app.features.time_records.time_record_change_service.payroll_service") as mock:
+    with patch("app.features.time_records.time_record_change_service.payroll_service", new_callable=AsyncMock) as mock:
         yield mock
 
 
 @pytest.fixture
 def mock_audit_service():
-    with patch("app.features.time_records.time_record_service.audit_service") as mock:
+    with patch("app.features.time_records.time_record_service.audit_service", new_callable=AsyncMock) as mock:
         with patch("app.features.time_records.time_record_admin_service.audit_service", new=mock):
             yield mock
 
@@ -92,11 +92,11 @@ async def test_trigger_auto_print_enabled(db_session_mock, mocker):
     mock_company.name = "Comp"
     mock_company.cnpj = "12345678000199"
     mock_company.address = "Rua Teste, 100"
-    mocker.patch("app.features.companies.company_repository.company_repository.get_current", return_value=mock_company)
+    mocker.patch("app.features.companies.company_repository.async_company_repository.get_current", return_value=mock_company)
 
     mock_printer = MagicMock()
     mock_printer.status = True
-    mocker.patch("app.features.printers.printer_repository.printer_repository.get_by_id", return_value=mock_printer)
+    mocker.patch("app.features.printers.printer_repository.async_printer_repository.get_by_id", return_value=mock_printer)
 
     mock_bg = MagicMock()
     user = User(id=1, name="John", cpf="12345678900", pis="222", auto_print_receipt=True)
@@ -112,8 +112,8 @@ async def test_get_receipt_data_with_timeline(db_session_mock, mocker):
     user = User(id=1, name="John", cpf="12345678900", pis="12345", role=UserRole.EMPLOYEE)
     mock_record = TimeRecord(id=123, user_id=1, user=user, record_datetime=datetime.now(ZoneInfo(settings.TIMEZONE)),
                              record_type=RecordType.ENTRY, device_name="Device 1")
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_record)
-    mocker.patch("app.features.companies.company_repository.company_repository.get_current", return_value=None)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_record)
+    mocker.patch("app.features.companies.company_repository.async_company_repository.get_current", return_value=None)
 
     timeline_mock = MagicMock()
     timeline_mock.action = "EDIT"
@@ -138,13 +138,13 @@ async def test_get_receipt_pdf_errors(db_session_mock, mocker):
     assert exc1.value.status_code == 404
 
     mocker.patch("app.shared.hashid_service.hashid_service.decode", return_value=123)
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=None)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=None)
     with pytest.raises(TimeRecordNotFoundError) as exc2:
         await time_record_service.get_receipt_pdf(db_session_mock, "valid", user)
     assert exc2.value.status_code == 404
 
     mock_record = TimeRecord(id=123, user_id=2, record_type=RecordType.ENTRY)
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_record)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_record)
     with pytest.raises(ReceiptAccessDeniedError) as exc3:
         await time_record_service.get_receipt_pdf(db_session_mock, "valid", user)
     assert exc3.value.status_code == 403
@@ -224,7 +224,7 @@ async def test_register_entry_success(mock_get_trusted_time, mock_validate, db_s
     result = await time_record_service.register_entry(db_session_mock, 1, request)
     assert result == record
     mock_validate.assert_called_once_with(db_session_mock, 1, request)
-    mock_payroll_service.validate_period_open.assert_called_once_with(db_session_mock, current_time.date())
+    mock_payroll_service.async_validate_period_open.assert_called_once_with(db_session_mock, current_time.date())
     mock_time_record_repo.create.assert_called_once_with(
         db_session_mock,
         user_id=1,
@@ -255,8 +255,8 @@ async def test_register_entry_ntp_fallback(mock_get_trusted_time, mock_validate,
     assert request.state.ntp_error is True
     db_session_mock.add.assert_called_once_with(record)
     db_session_mock.commit.assert_called_once()
-    db_session_mock.refresh.assert_called_once_with(record)
-    mock_audit_service.log_change.assert_called_once()
+    db_session_mock.refresh.assert_any_call(record)
+    mock_audit_service.async_log_change.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -275,7 +275,7 @@ async def test_register_exit_success(mock_get_trusted_time, mock_validate, db_se
     result = await time_record_service.register_exit(db_session_mock, 1, request)
     assert result == record
     mock_validate.assert_called_once_with(db_session_mock, 1, request)
-    mock_payroll_service.validate_period_open.assert_called_once_with(db_session_mock, current_time.date())
+    mock_payroll_service.async_validate_period_open.assert_called_once_with(db_session_mock, current_time.date())
     mock_time_record_repo.create.assert_called_once_with(
         db_session_mock,
         user_id=1,
@@ -306,8 +306,8 @@ async def test_register_exit_ntp_fallback(mock_get_trusted_time, mock_validate, 
     assert request.state.ntp_error is True
     db_session_mock.add.assert_called_once_with(record)
     db_session_mock.commit.assert_called_once()
-    db_session_mock.refresh.assert_called_once_with(record)
-    mock_audit_service.log_change.assert_called_once()
+    db_session_mock.refresh.assert_any_call(record)
+    mock_audit_service.async_log_change.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -347,8 +347,8 @@ async def test_toggle_record_type_success(db_session_mock, mock_time_record_repo
     db_session_mock.add.assert_any_call(record)
     assert db_session_mock.flush.called
     db_session_mock.commit.assert_called_once()
-    db_session_mock.refresh.assert_called_once_with(result)
-    mock_audit_service.log_change.assert_called_once()
+    db_session_mock.refresh.assert_any_call(result)
+    mock_audit_service.async_log_change.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -381,8 +381,8 @@ async def test_create_admin_record(db_session_mock, mock_time_record_repo, mock_
                                                          record_datetime=dt, ip_address="127.0.0.1", device_name="Dev")
     db_session_mock.add.assert_called_once_with(record)
     db_session_mock.commit.assert_called_once()
-    db_session_mock.refresh.assert_called_once_with(record)
-    mock_audit_service.log_change.assert_called_once()
+    db_session_mock.refresh.assert_any_call(record)
+    mock_audit_service.async_log_change.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -435,13 +435,13 @@ async def test_update_admin_record_with_changes(db_session_mock, mock_time_recor
     assert result.edit_justification == "Fixed"
     assert result.ip_address == "1.1.1.1"
     assert result.device_name == "Dev"
-    mock_payroll_service.validate_period_open.assert_any_call(db_session_mock, dt.date())
-    mock_payroll_service.validate_period_open.assert_any_call(db_session_mock, dt_new.date())
+    mock_payroll_service.async_validate_period_open.assert_any_call(db_session_mock, dt.date())
+    mock_payroll_service.async_validate_period_open.assert_any_call(db_session_mock, dt_new.date())
     db_session_mock.add.assert_any_call(result)
     db_session_mock.add.assert_any_call(record)
     db_session_mock.commit.assert_called_once()
-    db_session_mock.refresh.assert_called_once_with(result)
-    mock_audit_service.log_change.assert_called_once()
+    db_session_mock.refresh.assert_any_call(result)
+    mock_audit_service.async_log_change.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -473,9 +473,9 @@ async def test_delete_admin_record_success(db_session_mock, mock_time_record_rep
     mock_time_record_repo.get.return_value = record
     obj_in = TimeRecordDeleteAdmin(edit_justification="Mistake")
     await time_record_service.delete_admin_record(db_session_mock, 1, obj_in, 2)
-    mock_payroll_service.validate_period_open.assert_called_once_with(db_session_mock, dt.date())
+    mock_payroll_service.async_validate_period_open.assert_called_once_with(db_session_mock, dt.date())
     mock_time_record_repo.delete.assert_called_once_with(db_session_mock, 1, 2)
-    mock_audit_service.log_change.assert_called_once()
+    mock_audit_service.async_log_change.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -486,8 +486,8 @@ async def test_delete_admin_record_no_justification(db_session_mock, mock_time_r
     mock_time_record_repo.get.return_value = record
     obj_in = TimeRecordDeleteAdmin(edit_justification="")
     await time_record_service.delete_admin_record(db_session_mock, 1, obj_in, 2)
-    mock_audit_service.log_change.assert_called_once()
-    call_args = mock_audit_service.log_change.call_args[1]
+    mock_audit_service.async_log_change.assert_called_once()
+    call_args = mock_audit_service.async_log_change.call_args[1]
     assert call_args["new_data"]["justification"] == ""
 
 
@@ -586,13 +586,9 @@ async def test_get_record_timeline(db_session_mock, mock_time_record_repo):
 
 @pytest.mark.asyncio
 async def test_invalidate_extra_time_requests(db_session_mock):
-    mock_query = MagicMock()
-    mock_filter = MagicMock()
-    db_session_mock.query.return_value = mock_query
-    mock_query.filter.return_value = mock_filter
     req1 = AdjustmentRequest(id=1)
     req2 = AdjustmentRequest(id=2)
-    mock_filter.all.return_value = [req1, req2]
+    db_session_mock.rows = [req1, req2]
     await time_record_change_service.invalidate_pending_extra_time_requests(db_session_mock, 1, date(2023, 1, 1))
     assert db_session_mock.delete.call_count == 2
     db_session_mock.flush.assert_called_once()
@@ -600,13 +596,7 @@ async def test_invalidate_extra_time_requests(db_session_mock):
 
 @pytest.mark.asyncio
 async def test_is_first_entry_affected_no_entries(db_session_mock):
-    mock_query = MagicMock()
-    mock_filter = MagicMock()
-    mock_order = MagicMock()
-    db_session_mock.query.return_value = mock_query
-    mock_query.filter.return_value = mock_filter
-    mock_filter.order_by.return_value = mock_order
-    mock_order.first.return_value = None
+    db_session_mock.rows = []
     result = await time_record_change_service.is_first_entry_affected(db_session_mock, 1, date(2023, 1, 1))
     assert result is False
     result2 = await time_record_change_service.is_first_entry_affected(db_session_mock, 1, date(2023, 1, 1),
@@ -617,13 +607,7 @@ async def test_is_first_entry_affected_no_entries(db_session_mock):
 @pytest.mark.asyncio
 async def test_is_first_entry_affected_matches_record_id(db_session_mock):
     first_entry = TimeRecord(id=10, record_datetime=datetime(2023, 1, 1, 8, 0, tzinfo=ZoneInfo("UTC")))
-    mock_query = MagicMock()
-    mock_filter = MagicMock()
-    mock_order = MagicMock()
-    db_session_mock.query.return_value = mock_query
-    mock_query.filter.return_value = mock_filter
-    mock_filter.order_by.return_value = mock_order
-    mock_order.first.return_value = first_entry
+    db_session_mock.rows = [first_entry]
     result = await time_record_change_service.is_first_entry_affected(db_session_mock, 1, date(2023, 1, 1), record_id=10)
     assert result is True
 
@@ -631,13 +615,7 @@ async def test_is_first_entry_affected_matches_record_id(db_session_mock):
 @pytest.mark.asyncio
 async def test_is_first_entry_affected_new_datetime_earlier(db_session_mock):
     first_entry = TimeRecord(id=10, record_datetime=datetime(2023, 1, 1, 8, 0, tzinfo=ZoneInfo("UTC")))
-    mock_query = MagicMock()
-    mock_filter = MagicMock()
-    mock_order = MagicMock()
-    db_session_mock.query.return_value = mock_query
-    mock_query.filter.return_value = mock_filter
-    mock_filter.order_by.return_value = mock_order
-    mock_order.first.return_value = first_entry
+    db_session_mock.rows = [first_entry]
     new_dt = datetime(2023, 1, 1, 7, 0, tzinfo=ZoneInfo("UTC"))
     result = await time_record_change_service.is_first_entry_affected(db_session_mock, 1, date(2023, 1, 1),
                                                                 new_datetime=new_dt)
@@ -647,13 +625,7 @@ async def test_is_first_entry_affected_new_datetime_earlier(db_session_mock):
 @pytest.mark.asyncio
 async def test_is_first_entry_affected_new_datetime_later(db_session_mock):
     first_entry = TimeRecord(id=10, record_datetime=datetime(2023, 1, 1, 8, 0, tzinfo=ZoneInfo("UTC")))
-    mock_query = MagicMock()
-    mock_filter = MagicMock()
-    mock_order = MagicMock()
-    db_session_mock.query.return_value = mock_query
-    mock_query.filter.return_value = mock_filter
-    mock_filter.order_by.return_value = mock_order
-    mock_order.first.return_value = first_entry
+    db_session_mock.rows = [first_entry]
     new_dt = datetime(2023, 1, 1, 9, 0, tzinfo=ZoneInfo("UTC"))
     result = await time_record_change_service.is_first_entry_affected(db_session_mock, 1, date(2023, 1, 1),
                                                                 new_datetime=new_dt)
@@ -765,7 +737,7 @@ async def test_get_receipt_data_invalid_hashid(db_session_mock, mocker):
 @pytest.mark.asyncio
 async def test_get_receipt_data_record_not_found(db_session_mock, mocker):
     mocker.patch("app.shared.hashid_service.hashid_service.decode", return_value=123)
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=None)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=None)
     user = User(id=1, role=UserRole.EMPLOYEE)
     with pytest.raises(TimeRecordNotFoundError) as exc_info:
         await time_record_service.get_receipt_data(db_session_mock, "valid", user)
@@ -778,7 +750,7 @@ async def test_get_receipt_data_forbidden_employee(db_session_mock, mocker):
     mocker.patch("app.shared.hashid_service.hashid_service.decode", return_value=123)
     mock_record = TimeRecord(id=123, user_id=2, user=User(id=2, name="Other", cpf="111", pis="222"),
                              record_datetime=datetime.now(ZoneInfo(settings.TIMEZONE)), record_type=RecordType.ENTRY)
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_record)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_record)
     user = User(id=1, role=UserRole.EMPLOYEE)
     with pytest.raises(ReceiptAccessDeniedError) as exc_info:
         await time_record_service.get_receipt_data(db_session_mock, "valid", user)
@@ -792,8 +764,8 @@ async def test_get_receipt_data_success(db_session_mock, mocker):
     user = User(id=1, name="John", cpf="12345678900", pis="12345", role=UserRole.EMPLOYEE)
     mock_record = TimeRecord(id=123, user_id=1, user=user, record_datetime=datetime.now(ZoneInfo(settings.TIMEZONE)),
                              record_type=RecordType.ENTRY, device_name="Device 1")
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_record)
-    mocker.patch("app.features.companies.company_repository.company_repository.get_current", return_value=None)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_record)
+    mocker.patch("app.features.companies.company_repository.async_company_repository.get_current", return_value=None)
     mocker.patch.object(time_record_service, "get_record_timeline", new_callable=AsyncMock, return_value=[])
 
     result = await time_record_service.get_receipt_data(db_session_mock, "valid", user)
@@ -812,8 +784,8 @@ async def test_get_receipt_pdf_success(db_session_mock, mocker):
     mock_company.name = "Empresa Teste"
     mock_company.cnpj = "12345678000199"
     mock_company.address = "Av. Brasil, 500"
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_record)
-    mocker.patch("app.features.companies.company_repository.company_repository.get_current", return_value=mock_company)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_record)
+    mocker.patch("app.features.companies.company_repository.async_company_repository.get_current", return_value=mock_company)
     mock_gen = mocker.patch("app.features.time_records.receipt_service.receipt_service.generate_pdf_receipt",
                             return_value=b"%PDF-1.4...")
 
@@ -832,7 +804,7 @@ async def test_get_receipt_pdf_success(db_session_mock, mocker):
 async def test_trigger_auto_print_disabled(db_session_mock, mocker):
     mock_company = MagicMock()
     mock_company.auto_print_receipt = False
-    mocker.patch("app.features.companies.company_repository.company_repository.get_current", return_value=mock_company)
+    mocker.patch("app.features.companies.company_repository.async_company_repository.get_current", return_value=mock_company)
     mock_bg = MagicMock()
 
     user = User(id=1, name="John", auto_print_receipt=None)
@@ -1042,7 +1014,7 @@ async def test_time_record_service_sync_helpers_and_auto_print_branches(mocker):
 
 
 @pytest.mark.asyncio
-async def test_time_record_service_admin_update_date_change_branches(mocker):
+async def test_time_record_service_admin_update_date_change_branches(mocker, async_db_mock):
     mocker.patch.object(time_record_change_service, "is_first_entry_affected", new_callable=AsyncMock, return_value=False)
     rec = TimeRecord(id=1, user_id=1, record_type=RecordType.ENTRY,
                      record_datetime=datetime(2026, 8, 1, 8, 0, tzinfo=ZoneInfo("UTC")))
@@ -1051,13 +1023,11 @@ async def test_time_record_service_admin_update_date_change_branches(mocker):
 
         MagicMock(), rec, obj_in, date(2026, 8, 1), date(2026, 8, 2), RecordType.EXIT
     )
-    sync_session = MagicMock(spec=["flush", "commit", "refresh", "info"])
-    sync_session.info = {}
-    mocker.patch("app.features.system.audit_service.audit_service.log_change")
+    mocker.patch("app.features.system.audit_service.audit_service.async_log_change")
     await time_record_service.admin_service._commit_and_audit_admin_update(
-        sync_session, 99, {}, rec
+        async_db_mock, 99, {}, rec
     )
-    sync_session.commit.assert_called_once()
+    async_db_mock.commit.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -1083,7 +1053,7 @@ async def test_time_record_service_background_tasks_and_request(mocker, db_sessi
     res2 = await time_record_service.register_exit(db_session_mock, user_id=2, request=MagicMock(), background_tasks=bg)
     assert res2 == mock_rec2
 
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_rec)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_rec)
     mocker.patch.object(time_record_change_service, "validate_period_open", new_callable=AsyncMock)
     mocker.patch.object(time_record_service, "_process_toggle_invalidations", new_callable=AsyncMock)
     mocker.patch.object(time_record_service, "_commit_and_audit_toggle_record", new_callable=AsyncMock)
@@ -1096,7 +1066,7 @@ async def test_time_record_service_background_tasks_and_request(mocker, db_sessi
     req = MagicMock()
     req.client.host = "10.0.0.1"
     req.headers.get.side_effect = lambda k, default=None: "custom-device" if k == "X-Device-Name" else default
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.create", return_value=mock_rec)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.create", return_value=mock_rec)
     mocker.patch.object(time_record_service.admin_service, "_commit_and_audit_admin_create", new_callable=AsyncMock)
     create_in = TimeRecordCreateAdmin(user_id=2, record_type=RecordType.ENTRY,
                                       record_datetime=datetime(2026, 8, 1, 8, 0, tzinfo=ZoneInfo("UTC")),
@@ -1104,7 +1074,7 @@ async def test_time_record_service_background_tasks_and_request(mocker, db_sessi
     res4 = await time_record_service.create_admin_record(db_session_mock, obj_in=create_in, manager_id=1, request=req)
     assert res4.edited_by == 1
 
-    mocker.patch("app.features.time_records.time_record_service.time_record_repository.get", return_value=mock_rec)
+    mocker.patch("app.features.time_records.time_record_service.async_time_record_repository.get", return_value=mock_rec)
     mocker.patch.object(time_record_service.admin_service, "_handle_admin_update_invalidations", new_callable=AsyncMock)
     mocker.patch.object(time_record_service.admin_service, "_commit_and_audit_admin_update", new_callable=AsyncMock)
     update_in = TimeRecordUpdate(record_datetime=datetime(2026, 8, 1, 9, 0, tzinfo=ZoneInfo("UTC")),

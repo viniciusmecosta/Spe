@@ -1,12 +1,17 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, Integer, String
-from sqlalchemy.orm import relationship
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import settings
 from app.database.base import Base
 from app.shared.enums import DeviceKeyType
+
+if TYPE_CHECKING:
+    from app.features.time_records.time_record_models import TimeRecord
+    from app.features.users.user_models import User
 
 
 def get_local_time():
@@ -16,32 +21,32 @@ def get_local_time():
 class DeviceCredential(Base):
     __tablename__ = "device_credentials"
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    key_type = Column(Enum(DeviceKeyType), nullable=False, default=DeviceKeyType.DEVICE)
-    api_key_hash = Column(String, nullable=False)
-    is_active = Column(Boolean, default=True, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=get_local_time, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=get_local_time, onupdate=get_local_time, nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    key_type: Mapped[DeviceKeyType] = mapped_column(Enum(DeviceKeyType), nullable=False, default=DeviceKeyType.DEVICE)
+    api_key_hash: Mapped[str] = mapped_column(String, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=get_local_time, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=get_local_time, onupdate=get_local_time, nullable=False)
 
 
 class Firmware(Base):
     __tablename__ = "firmwares"
 
-    id = Column(Integer, primary_key=True, index=True)
-    version = Column(String, nullable=False)
-    file_path = Column(String, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=get_local_time, nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    version: Mapped[str] = mapped_column(String, nullable=False)
+    file_path: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=get_local_time, nullable=False)
 
 
 class UserBiometric(Base):
     __tablename__ = "user_biometrics"
 
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    sensor_index = Column(Integer, nullable=True)
-    finger_id = Column(Integer, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=get_local_time, nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    sensor_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    finger_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=get_local_time, nullable=False)
 
-    user = relationship("User", back_populates="biometrics")
-    time_records = relationship("TimeRecord", back_populates="biometric")
+    user: Mapped["User"] = relationship("User", back_populates="biometrics")
+    time_records: Mapped[list["TimeRecord"]] = relationship("TimeRecord", back_populates="biometric")

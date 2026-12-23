@@ -75,7 +75,7 @@ class EmailService:
         context.verify_mode = ssl.CERT_REQUIRED
         if settings.SMTP_PORT == 465:
             return smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=60, context=context)
-        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=60)
+        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=60)  # NOSONAR(S5332) STARTTLS é obrigatório logo abaixo
         try:
             server.ehlo()
             server.starttls(context=context)
@@ -216,10 +216,10 @@ class EmailService:
         msg['Message-ID'] = info.get('message_id') or make_msgid()
         if logo:
             with logo.open('rb') as image:
-                part = MIMEImage(image.read())
-            part.add_header('Content-ID', '<company-logo>')
-            part.add_header('Content-Disposition', 'inline', filename=logo.name)
-            msg.attach(part)
+                logo_part = MIMEImage(image.read())
+            logo_part.add_header('Content-ID', '<company-logo>')
+            logo_part.add_header('Content-Disposition', 'inline', filename=logo.name)
+            msg.attach(logo_part)
         msg.attach(MIMEText(body_html, 'html'))
 
         for file_path, filename in attachments:

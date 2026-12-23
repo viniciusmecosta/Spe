@@ -373,20 +373,6 @@ async def test_build_period_reads_saved_minutes_without_recalculating_records():
 
 
 @pytest.mark.asyncio
-async def test_load_period_rows_supports_sync_session():
-    day = date(2026, 5, 11)
-    row = DailySummary(user_id=1, apuration_date=day)
-    scalar_result = MagicMock()
-    scalar_result.all.return_value = [row]
-    session = MagicMock(spec=Session)
-    session.scalars.return_value = scalar_result
-
-    result = await DailySummaryService()._load_period_rows(session, 1, day, day)
-
-    assert result == {day: row}
-
-
-@pytest.mark.asyncio
 async def test_calculate_user_day_returns_when_user_is_missing():
     session = MagicMock(spec=Session)
     session.scalar.return_value = None

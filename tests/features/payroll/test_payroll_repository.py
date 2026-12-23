@@ -2,26 +2,23 @@ from unittest.mock import MagicMock
 
 import pytest
 from app.features.payroll.payroll_models import PayrollClosure
-from app.features.payroll.payroll_repository import (
-    AsyncPayrollRepository,
-    PayrollRepository,
-)
+from app.features.payroll.payroll_repository import AsyncPayrollRepository
 
 
-def test_payroll_repository(db_session, normal_user):
-    repo = PayrollRepository()
+async def test_payroll_repository(async_db_session, async_normal_user):
+    repo = AsyncPayrollRepository()
 
-    created = repo.create(db_session, month=11, year=2026, user_id=normal_user.id)
+    created = await repo.create(async_db_session, month=11, year=2026, user_id=async_normal_user.id)
     assert created.id is not None
 
-    by_month = repo.get_by_month(db_session, 11, 2026)
+    by_month = await repo.get_by_month(async_db_session, 11, 2026)
     assert by_month.id == created.id
 
-    all_res = repo.get_all(db_session, year=2026)
+    all_res = await repo.get_all(async_db_session, year=2026)
     assert len(all_res) >= 1
 
-    repo.delete(db_session, 11, 2026, user_id=normal_user.id, observation="Reopened test")
-    assert repo.get_by_month(db_session, 11, 2026) is None
+    await repo.delete(async_db_session, 11, 2026, user_id=async_normal_user.id, observation="Reopened test")
+    assert (await repo.get_by_month(async_db_session, 11, 2026)) is None
 
 
 @pytest.mark.asyncio
@@ -46,22 +43,22 @@ async def test_async_payroll_repository(async_db_mock):
     await repo.delete(async_db_mock, 11, 2026, 1, "observation")
 
 
-def test_payroll_repository_create_closure_variants(db_session, normal_user):
-    repo = PayrollRepository()
+async def test_payroll_repository_create_closure_variants(async_db_session, async_normal_user):
+    repo = AsyncPayrollRepository()
 
-    c1 = repo.create(db_session,
-                     obj_in=PayrollClosure(month=1, year=2026, is_closed=True, closed_by_user_id=normal_user.id))
+    c1 = await repo.create(async_db_session,
+                     obj_in=PayrollClosure(month=1, year=2026, is_closed=True, closed_by_user_id=async_normal_user.id))
     assert c1.month == 1
 
-    c2 = repo.create(db_session, obj_in={"month": 2, "year": 2026, "closed_by_user_id": normal_user.id})
+    c2 = await repo.create(async_db_session, obj_in={"month": 2, "year": 2026, "closed_by_user_id": async_normal_user.id})
     assert c2.month == 2
 
     class CustomClosure:
         month = 3
         year = 2026
-        user_id = normal_user.id
+        user_id = async_normal_user.id
 
-    c3 = repo.create(db_session, obj_in=CustomClosure())
+    c3 = await repo.create(async_db_session, obj_in=CustomClosure())
     assert c3.month == 3
 
 
@@ -88,5 +85,3 @@ async def test_async_payroll_repository_create_closure_variants(async_db_mock):
     assert c4.month == 4
     async_db_mock.flush.assert_awaited()
 
-    async_db_mock.scalars.return_value = object()
-    assert await repo.get_by_month(async_db_mock, 99, 2026) is None

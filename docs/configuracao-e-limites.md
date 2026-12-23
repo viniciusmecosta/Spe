@@ -1,8 +1,8 @@
 # Configuração, variáveis do `.env.example` e rate limit
 
-A análise do SonarQube na pipeline usa o relatório `coverage.xml` gerado pelos testes. Para ativá-la, configure o segredo `SONAR_TOKEN` e a variável `SONAR_HOST_URL` no repositório; sem ambos, a etapa é ignorada. Ajuste `sonar.projectKey` conforme o projeto no servidor. O diretório `scripts` permanece fora do escopo da análise.
+A análise do SonarQube Cloud na pipeline usa o relatório `coverage.xml` gerado pelos testes e exige o segredo `SONAR_TOKEN` no repositório.
 
-[![Pydantic Settings](https://img.shields.io/badge/Pydantic_Settings-2.15%2B-E92063)](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) [![Starlette](https://img.shields.io/badge/Starlette-1.6%2B-009688)](https://www.starlette.io/) [![limits](https://img.shields.io/badge/limits-5.8%2B-4B8BBE)](https://limits.readthedocs.io/) [![asyncpg](https://img.shields.io/badge/asyncpg-0.29%2B-336791)](https://magicstack.github.io/asyncpg/) [![Pillow](https://img.shields.io/badge/Pillow-12.3%2B-3776AB)](https://python-pillow.org/)
+[![Pydantic Settings](https://img.shields.io/badge/Pydantic_Settings-2.16%2B-E92063)](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) [![Starlette](https://img.shields.io/badge/Starlette-1.10%2B-009688)](https://www.starlette.io/) [![limits](https://img.shields.io/badge/limits-5.8%2B-4B8BBE)](https://limits.readthedocs.io/) [![asyncpg](https://img.shields.io/badge/asyncpg-0.32%2B-336791)](https://magicstack.github.io/asyncpg/) [![Pillow](https://img.shields.io/badge/Pillow-12.3%2B-3776AB)](https://python-pillow.org/)
 
 Referência de todas as variáveis de ambiente do [`.env.example`](../.env.example), funcionamento do middleware de rate limit por IP, configuração de proxy reverso e limites de upload.
 
@@ -81,10 +81,10 @@ Os uploads passam por duas checagens:
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Tempo de vida em minutos do access token normal. |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `30` | Tempo de vida em dias de cada refresh token emitido. |
 | `PASSWORD_CHANGE_TOKEN_EXPIRE_MINUTES` | `10` | Tempo de vida em minutos do token temporário emitido quando `password_change_required=true`. |
-| `FIRST_SUPERUSER` | `""` | Username do mantenedor criado por `python -m app.initial_data`. |
+| `FIRST_SUPERUSER` | `""` | Username do mantenedor criado por `python -m app.initial_data`. Pode ficar vazio depois que houver um mantenedor ativo. |
 | `FIRST_SUPERUSER_PASSWORD` | `""` | Senha inicial desse mantenedor. |
 
-As variáveis obrigatórias são validadas durante a importação da aplicação. Valores ausentes ou inválidos impedem a inicialização. `SECRET_KEY` deve ter pelo menos 32 bytes; `TIMEZONE`, `SQLALCHEMY_DATABASE_URI`, `BACKEND_CORS_ORIGINS`, `ENVIRONMENT` e `APP_VERSION` também são validados. `FIRST_SUPERUSER` e `FIRST_SUPERUSER_PASSWORD` podem ficar vazios depois da criação inicial. Para executar `python -m app.initial_data`, informe ambos; a rotina de criação falha com uma mensagem clara se estiverem vazios ou incompletos.
+As variáveis obrigatórias são validadas durante a importação da aplicação. Valores ausentes ou inválidos impedem a inicialização. `SECRET_KEY` deve ter pelo menos 32 bytes; `TIMEZONE`, `SQLALCHEMY_DATABASE_URI`, `BACKEND_CORS_ORIGINS`, `ENVIRONMENT` e `APP_VERSION` também são validados. `FIRST_SUPERUSER` e `FIRST_SUPERUSER_PASSWORD` podem ficar vazios depois da criação inicial. Sem nenhum mantenedor ativo, `python -m app.initial_data` exige os dois e falha com uma mensagem clara se faltar algum; com um mantenedor ativo e os dois vazios, não faz nada.
 
 ### E-mail (SMTP) e Telegram
 
@@ -104,13 +104,13 @@ As variáveis obrigatórias são validadas durante a importação da aplicação
 | Variável | Exemplo / Padrão | Descrição |
 | --- | --- | --- |
 | `BACKGROUND_JOBS_ENABLED` | `true` | Liga ou desliga o worker que processa a tabela `background_jobs`. |
-| `ROUTINE_LOG_RETENTION_DAYS` | `15` | Quantos dias os registros de `routine_logs` são mantidos antes da limpeza diária. |
+| `ROUTINE_LOG_RETENTION_DAYS` | `15` | Quantos dias são mantidos os registros de `routine_logs` e as tarefas encerradas de `background_jobs`, com seus anexos. |
 | `DAILY_REPORT_HOUR` | `9` | Hora do dia (0 a 23) em que o relatório diário é enviado. |
 | `HOURLY_BACKUP_START_HOUR` | `6` | Hora inicial da janela diária de backups automáticos. |
 | `HOURLY_BACKUP_END_HOUR` | `19` | Hora final da janela diária de backups automáticos. |
 | `REPROCESS_MAX_DAYS` | `3660` | Máximo de dias aceito em um pedido de reprocessamento de apurações. |
 | `REPROCESS_MAX_ITEMS` | `100000` | Limite de combinações funcionário-dia em um único job de reprocessamento. |
-| `REPROCESS_BATCH_SIZE` | `25` | Quantidade de dias processados por transação no reprocessamento. |
+| `REPROCESS_BATCH_SIZE` | `25` | Quantidade de combinações funcionário-dia processadas por vez no reprocessamento. |
 
 ### Rate limit, proxy reverso e limites de upload
 

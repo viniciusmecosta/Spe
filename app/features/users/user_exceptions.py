@@ -22,6 +22,11 @@ class InsufficientPrivilegesError(DomainException):
         super().__init__(detail=detail, status_code=status_code)
 
 
+class InvalidCurrentPasswordError(DomainException):
+    def __init__(self, detail: str = "Informe a senha atual correta para definir uma nova senha."):
+        super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 class BiometricValidationError(DomainException, ValueError):
     def __init__(self, detail: str):
         super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)

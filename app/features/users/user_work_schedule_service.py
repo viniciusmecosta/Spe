@@ -11,7 +11,6 @@ from app.core.config import settings
 from app.database.schedule_lock import lock_schedule_mutations
 from app.features.payroll.payroll_repository import (
     async_payroll_repository,
-    payroll_repository,
 )
 from app.features.system.audit_service import audit_service
 from app.features.users.schedule_audit import schedule_audit_data
@@ -69,10 +68,7 @@ class UserWorkScheduleService:
         session = db if db is not None else self.db
         assert session is not None
         end_date = valid_until if valid_until else datetime.now(ZoneInfo(settings.TIMEZONE)).date()
-        if hasattr(session, "sync_session"):
-            closure = await async_payroll_repository.get_first_closed_in_range(session, valid_from, end_date)
-        else:
-            closure = payroll_repository.get_first_closed_in_range(session, valid_from, end_date)
+        closure = await async_payroll_repository.get_first_closed_in_range(session, valid_from, end_date)
         if closure:
             raise SchedulePayrollClosedError(
                 f"Não é permitido alterar configurações de expediente. A folha de ponto de {closure.month:02d}/{closure.year} já está fechada."
@@ -100,10 +96,7 @@ class UserWorkScheduleService:
         if ignore_id is not None:
             stmt = stmt.where(UserWorkScheduleConfig.id != ignore_id)
 
-        if hasattr(session, "sync_session"):
-            existing = (await session.scalars(stmt)).first()
-        else:
-            existing = session.scalars(stmt).first()
+        existing = (await session.scalars(stmt)).first()
 
         if existing:
             raise ScheduleOverlapError()
@@ -136,12 +129,8 @@ class UserWorkScheduleService:
                                       new_valid_from: date, new_valid_until: date):
         to_update, to_create, errors = [], [], []
         uids = [u.get('user_id') for u in users_input if u.get('user_id')]
-        if hasattr(session, "sync_session"):
-            res = await session.execute(select(User).where(User.id.in_(uids)))
-            users_map = {u.id: u for u in res.scalars().all()}
-        else:
-            res = session.execute(select(User).where(User.id.in_(uids)))
-            users_map = {u.id: u for u in res.scalars().all()}
+        res = await session.execute(select(User).where(User.id.in_(uids)))
+        users_map = {u.id: u for u in res.scalars().all()}
 
         for user_data in users_input:
             uid = user_data.get('user_id')
@@ -155,11 +144,11 @@ class UserWorkScheduleService:
                 cfg = existing_map.get((uid, dow))
                 try:
                     if cfg:
-                        await self.check_schedule_overlap(session, uid, dow, new_valid_from, new_valid_until,
+                        await self.check_schedule_overlap(session, user.id, dow, new_valid_from, new_valid_until,
                                                           ignore_id=cfg.id)
                         to_update.append((cfg, sch_data))
                     else:
-                        await self.check_schedule_overlap(session, uid, dow, new_valid_from, new_valid_until)
+                        await self.check_schedule_overlap(session, user.id, dow, new_valid_from, new_valid_until)
                         to_create.append((user, sch_data))
                 except ScheduleOverlapError as e:
                     errors.append(f"Usuário {user.name}: {e!s}")
@@ -198,18 +187,9 @@ class UserWorkScheduleService:
                 UserWorkScheduleConfig.valid_until >= start_of_month
             )
         )
-        if hasattr(session, "sync_session"):
-            configs = list((await session.scalars(stmt)).all())
-        else:
-            configs = session.query(UserWorkScheduleConfig).filter(
-                UserWorkScheduleConfig.valid_from <= end_of_month,
-                or_(
-                    UserWorkScheduleConfig.valid_until == None,
-                    UserWorkScheduleConfig.valid_until >= start_of_month
-                )
-            ).all()
+        configs = list((await session.scalars(stmt)).all())
 
-        groups = defaultdict(lambda: defaultdict(list))
+        groups: defaultdict[tuple, defaultdict[int, list]] = defaultdict(lambda: defaultdict(list))
         for cfg in configs:
             key = (cfg.valid_from, cfg.valid_until)
             groups[key][cfg.user_id].append(self._extract_schedule_item(cfg))
@@ -232,13 +212,7 @@ class UserWorkScheduleService:
             UserWorkScheduleConfig.valid_from == valid_from,
             UserWorkScheduleConfig.valid_until == valid_until
         )
-        if hasattr(session, "sync_session"):
-            configs = list((await session.scalars(stmt)).all())
-        else:
-            configs = session.query(UserWorkScheduleConfig).filter(
-                UserWorkScheduleConfig.valid_from == valid_from,
-                UserWorkScheduleConfig.valid_until == valid_until
-            ).all()
+        configs = list((await session.scalars(stmt)).all())
 
         if not configs:
             raise BulkScheduleNotFoundError(valid_from=valid_from, valid_until=valid_until)
@@ -258,55 +232,37 @@ class UserWorkScheduleService:
             UserWorkScheduleConfig.valid_from == valid_from,
             UserWorkScheduleConfig.valid_until == valid_until
         )
-        if hasattr(session, "sync_session"):
-            return list((await session.scalars(stmt)).all())
-        return session.query(UserWorkScheduleConfig).filter(
-            UserWorkScheduleConfig.valid_from == valid_from,
-            UserWorkScheduleConfig.valid_until == valid_until
-        ).all()
+        return list((await session.scalars(stmt)).all())
 
     async def _delete_schedule_configs(self, session: Any, configs: list[UserWorkScheduleConfig]) -> None:
         for cfg in configs:
-            if hasattr(session, "sync_session"):
-                await session.delete(cfg)
-            else:
-                session.delete(cfg)
+            await session.delete(cfg)
 
     async def _schedule_user_names(self, session: Any, user_ids: set[int]) -> dict[int, str]:
         if not user_ids:
             return {}
         statement = select(User.id, User.name).where(User.id.in_(user_ids))
-        result = await session.execute(statement) if hasattr(session, "sync_session") else session.execute(statement)
+        result = await session.execute(statement)
         return {row.id: row.name for row in result.all() if row.name}
 
     async def _commit_and_audit_bulk(self, session: Any, current_user_id: int, action: str,
                                      old_data: dict | None = None, new_data: dict | None = None):
-        if hasattr(session, "sync_session"):
-            await session.flush()
-            await audit_service.async_log_change(
-                session, current_user_id, action,
-                entity="USER_WORK_SCHEDULE_BULK", entity_id=0,
-                old_data=old_data, new_data=new_data
-            )
-        else:
-            session.flush()
-            audit_service.log_change(
-                session, current_user_id, action,
-                entity="USER_WORK_SCHEDULE_BULK", entity_id=0,
-                old_data=old_data, new_data=new_data
-            )
+        await session.flush()
+        await audit_service.async_log_change(
+            session, current_user_id, action,
+            entity="USER_WORK_SCHEDULE_BULK", entity_id=0,
+            old_data=old_data, new_data=new_data
+        )
 
     @staticmethod
     async def _lock_mutations(session: Any) -> None:
-        if isinstance(session, AsyncSession):
-            await session.run_sync(lock_schedule_mutations)
-        elif not hasattr(session, "sync_session"):
-            lock_schedule_mutations(session)
+        await session.run_sync(lock_schedule_mutations)
 
     async def bulk_add_schedules(self, db: Any | None = None, bulk_data: Any = None,
                                   current_user_id: int = 0):
         session = db if db is not None else self.db
         assert session is not None
+        assert bulk_data is not None
         if hasattr(bulk_data, "model_dump"):
             bulk_data = bulk_data.model_dump(exclude_unset=True)
         valid_from = bulk_data.get('valid_from')
@@ -329,12 +285,8 @@ class UserWorkScheduleService:
         await self.check_payroll_closure(session, valid_from, valid_until)
 
         uids = [u.get('user_id') for u in users_input if u.get('user_id')]
-        if hasattr(session, "sync_session"):
-            res = await session.execute(select(User).where(User.id.in_(uids)))
-            users_map = {u.id: u for u in res.scalars().all()}
-        else:
-            res = session.execute(select(User).where(User.id.in_(uids)))
-            users_map = {u.id: u for u in res.scalars().all()}
+        res = await session.execute(select(User).where(User.id.in_(uids)))
+        users_map = {u.id: u for u in res.scalars().all()}
 
         errors, new_schedules = await self._process_users_bulk_add(session, users_input, valid_from, valid_until,
                                                                    users_map)
@@ -345,10 +297,7 @@ class UserWorkScheduleService:
         for sch in new_schedules:
             session.add(sch)
 
-        if hasattr(session, "sync_session"):
-            await session.flush()
-        else:
-            session.flush()
+        await session.flush()
         await self._commit_and_audit_bulk(
             session, current_user_id, "CREATE",
             new_data=schedule_audit_data(
@@ -373,6 +322,7 @@ class UserWorkScheduleService:
                                     current_user_id: int = 0):
         session = db if db is not None else self.db
         assert session is not None
+        assert bulk_data is not None and old_valid_from is not None and old_valid_until is not None
         if hasattr(bulk_data, "model_dump"):
             bulk_data = bulk_data.model_dump(exclude_unset=True)
         new_valid_from = bulk_data.get('valid_from')
@@ -419,10 +369,7 @@ class UserWorkScheduleService:
             session.add(new_sch)
             new_configs.append(new_sch)
 
-        if hasattr(session, "sync_session"):
-            await session.flush()
-        else:
-            session.flush()
+        await session.flush()
         await self._commit_and_audit_bulk(
             session, current_user_id, "UPDATE",
             old_data=old_audit_data,
@@ -456,6 +403,7 @@ class UserWorkScheduleService:
                                     current_user_id: int = 0):
         session = db if db is not None else self.db
         assert session is not None
+        assert valid_from is not None and valid_until is not None
         await self._lock_mutations(session)
         await self.check_payroll_closure(session, valid_from, valid_until)
 

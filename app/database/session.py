@@ -46,6 +46,7 @@ def on_sync_connect(dbapi_connection, connection_record):
     finally:
         dbapi_connection.autocommit = previous_autocommit
 
+
 db_uri_sync = settings.SQLALCHEMY_DATABASE_URI
 if db_uri_sync.startswith(POSTGRESQL_ASYNCPG_PREFIX):
     db_uri_sync = db_uri_sync.replace(POSTGRESQL_ASYNCPG_PREFIX, POSTGRESQL_SYNC_DRIVER_PREFIX, 1)
@@ -116,14 +117,6 @@ def on_async_connect(dbapi_connection, connection_record):
 
 
 event.listen(async_engine.sync_engine, "connect", on_async_connect)
-
-
-def get_db() -> Generator[Session, None, None]:
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 @contextmanager

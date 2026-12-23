@@ -25,6 +25,8 @@ from app.shared.enums import UserRole
 
 @pytest.fixture(autouse=True)
 def mock_payroll_queue(mocker):
+    mocker.patch('app.features.payroll.payroll_service.async_adjustment_repository.has_pending_in_month',
+                 new_callable=AsyncMock, return_value=False)
     return mocker.patch('app.features.payroll.payroll_service.enqueue', new_callable=AsyncMock)
 
 
@@ -301,7 +303,7 @@ async def test_close_period_already_closed(mock_get_by_month, mock_datetime, asy
 @patch("app.features.payroll.payroll_service.audit_service.async_log_change", new_callable=AsyncMock)
 @patch("app.features.payroll.payroll_service.async_payroll_repository.get_by_month", new_callable=AsyncMock)
 @patch("app.features.payroll.payroll_service.async_payroll_repository.create", new_callable=AsyncMock)
-@patch("app.features.payroll.payroll_service.excel_service")
+@patch("app.features.payroll.payroll_service.excel_service", new_callable=AsyncMock)
 @pytest.mark.asyncio
 async def test_close_period_success(mock_excel, mock_create, mock_get_by_month, mock_audit, mock_dispatch,
                                     mock_datetime, async_db_mock,
@@ -445,19 +447,19 @@ async def test_upload_legacy_report_not_found(async_db_mock, mock_user_maintaine
     assert exc.value.status_code == status.HTTP_404_NOT_FOUND
 
 
-@patch("app.features.payroll.payroll_service.payroll_repository")
-def test_validate_period_open_closed(mock_repo, db_session_mock):
+@patch("app.features.payroll.payroll_service.async_payroll_repository", new_callable=AsyncMock)
+async def test_validate_period_open_closed(mock_repo, db_session_mock):
     mock_repo.get_by_month.return_value = MagicMock()
     target_date = date(2024, 4, 15)
     with pytest.raises(PayrollPeriodClosedError) as exc:
-        payroll_service.validate_period_open(db_session_mock, target_date)
+        await payroll_service.async_validate_period_open(db_session_mock, target_date)
     assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
 
 
-@patch("app.features.payroll.payroll_service.payroll_repository")
-def test_validate_period_open_success(mock_repo, db_session_mock):
+@patch("app.features.payroll.payroll_service.async_payroll_repository", new_callable=AsyncMock)
+async def test_validate_period_open_success(mock_repo, db_session_mock):
     mock_repo.get_by_month.return_value = None
-    payroll_service.validate_period_open(db_session_mock, date(2024, 4, 15))
+    await payroll_service.async_validate_period_open(db_session_mock, date(2024, 4, 15))
 
 
 @patch("app.features.payroll.payroll_service.email_service.send_payroll_email")

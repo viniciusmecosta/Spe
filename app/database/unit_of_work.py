@@ -9,13 +9,6 @@ async def _invoke(operation):
         await result
 
 
-def persist_sync_changes(session):
-    if session.info.get('unit_of_work_depth', 0):
-        session.flush()
-    else:
-        session.commit()
-
-
 async def persist_changes(session):
     if session.info.get('unit_of_work_depth', 0):
         await _invoke(session.flush)
