@@ -131,11 +131,11 @@ class DashboardService:
         aniversariantes_query = list(res.all())
 
         aniversariantes_do_mes = []
-        for a in aniversariantes_query:
-            if a.data_nascimento:
+        for user in aniversariantes_query:
+            if user.data_nascimento:
                 aniversariantes_do_mes.append(Aniversariante(
-                    nome=a.name,
-                    dia=a.data_nascimento.day
+                    nome=user.name,
+                    dia=user.data_nascimento.day
                 ))
 
         aniversariantes_do_mes.sort(key=lambda x: x.dia)

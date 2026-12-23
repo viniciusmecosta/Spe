@@ -161,7 +161,7 @@ class TimesheetService:
         zip_buffer = TimesheetZip()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
             used_names: set[str] = set()
-            for user in sorted(users, key=lambda item: (item.name.casefold(), item.id)):
+            for user in sorted(users, key=lambda item: ((item.name or "").casefold(), item.id)):
                 await self._add_timesheet_to_zip(session, user, month, year, zip_file, zip_buffer, used_names)
             if not zip_buffer.generated:
                 raise TimesheetExportFailedError()
