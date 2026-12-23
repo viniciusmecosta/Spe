@@ -19,6 +19,14 @@ def test_restore_discovers_backup_without_sqlite_migration_default(monkeypatch, 
     restore.assert_called_once_with(None, allow_destructive=True, expected_database=None, dry_run=False, allow_unverified_dump=False)
 
 
+def test_restore_decrypts_backup_renamed_by_browser(tmp_path, mocker):
+    path = tmp_path / 'spe.zip (1).enc'
+    path.write_bytes(b'SPEBACKUP1')
+    decrypt = mocker.patch.object(apply_sql_to_postgresql, '_restore_encrypted_backup')
+    apply_sql_to_postgresql.restore_backup(path)
+    decrypt.assert_called_once()
+
+
 def test_restore_requires_explicit_source_or_discovery(monkeypatch):
     monkeypatch.setattr('sys.argv', ['restore', '--yes'])
     with pytest.raises(SystemExit) as error:

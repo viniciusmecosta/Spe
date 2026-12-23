@@ -515,6 +515,15 @@ def _validate_restore_target(cursor, insert_tables, dump_revisions,
     return application_tables, row_counts, result
 
 
+def _fixed_foreign_keys(cursor) -> list[str]:
+    cursor.execute(
+        "SELECT format('ALTER TABLE %s ALTER CONSTRAINT %I', conrelid::regclass, conname) "
+        "FROM pg_constraint WHERE contype = 'f' AND NOT condeferrable "
+        "AND connamespace = 'public'::regnamespace"
+    )
+    return [row[0] for row in cursor.fetchall()]
+
+
 def _execute_restore(cursor, statement_factory, statement_count, application_tables,
                      manifest_validator, row_counts, truncate_first):
     cursor.execute("SELECT pg_advisory_xact_lock(hashtext('spe:data_restore'))")
@@ -522,8 +531,15 @@ def _execute_restore(cursor, statement_factory, statement_count, application_tab
     cursor.execute("SET LOCAL standard_conforming_strings = on")
     if truncate_first:
         _truncate_database_tables(cursor, application_tables)
+    # time_records e adjustment_requests se referenciam: nenhuma ordem de INSERT satisfaz as duas FKs.
+    foreign_keys = _fixed_foreign_keys(cursor)
+    for alter in foreign_keys:
+        cursor.execute(f"{alter} DEFERRABLE")
     cursor.execute("SET CONSTRAINTS ALL DEFERRED")
     _execute_statements(cursor, statement_factory, statement_count)
+    cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    for alter in foreign_keys:
+        cursor.execute(f"{alter} NOT DEFERRABLE")
     _validate_applied_row_counts(
         cursor, application_tables, manifest_validator, row_counts
     )
@@ -693,7 +709,7 @@ def restore_backup(
         raise FileNotFoundError("Arquivo de backup ou dump não encontrado")
     target = resolve_existing_file(candidate)
 
-    if target.name.endswith(".zip.enc"):
+    if target.suffix.lower() == ".enc":
         return _restore_encrypted_backup(
             target, allow_destructive, expected_database, dry_run, allow_unverified_dump
         )
