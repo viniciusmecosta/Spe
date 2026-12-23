@@ -1,11 +1,12 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from test_api_workflows import api
 
 from app.features.adjustments.adjustment_models import AdjustmentRequest
 from app.features.daily_summaries.daily_summary_models import DailySummary
+from app.features.daily_summaries.daily_summary_service import daily_summary_service
 from app.features.system.system_models import AuditLog
 from app.shared.daily_excess_service import daily_excess_service
 from app.shared.enums import AdjustmentType
@@ -185,3 +186,95 @@ async def test_invalidated_excess_audit_identifies_employee_day_and_minutes(
             AdjustmentRequest.deleted_at.is_(None),
         ))
         assert (pending.status.value, pending.amount_minutes) == ("PENDING", 90)
+
+
+async def _invalidations(api):
+    return await api.json("GET", "/audit/", params={"action": "INVALIDATE_DAILY_EXCESS", "order_by": "asc"})
+
+
+@pytest.mark.parametrize("review", ["APPROVED", "REJECTED"])
+@pytest.mark.parametrize("trigger", ["holiday", "delete_punch", "edit_punch"])
+async def test_excess_that_disappears_or_shrinks_is_audited_once(api, review, trigger):
+    user_id, excess = await _seed_excess_scenario(api)
+    records = await api.json("GET", "/time-records", params={"user_id": user_id})
+    exit_id = next(item["id"] for item in records if item["record_type"] == "EXIT")
+    await api.request("PUT", f"/adjustments/{excess['id']}/review",
+                      json={"status": review, "comment": "Revisão sintética"})
+    if trigger == "holiday":
+        await api.json("POST", "/holidays/", 201, json={"date": "2026-09-29", "name": "Feriado sintético"})
+    elif trigger == "delete_punch":
+        await api.request("DELETE", f"/time-records/{exit_id}", params={"justification": "Exclusao sintetica"})
+    else:
+        await api.request("PATCH", f"/time-records/{exit_id}", json={
+            "record_datetime": "2026-09-29T16:40:00-03:00", "edit_justification": "Edicao sintetica",
+        })
+    logs = await _invalidations(api)
+    assert [log["old_data"]["excess_minutes"] for log in logs] == [60]
+    assert logs[0]["old_data"]["status"] == review
+    assert logs[0]["old_data"]["authorized_excess_minutes"] == (60 if review == "APPROVED" else 0)
+    assert logs[0]["new_data"] == {
+        "reason": "Excedente do dia recalculado",
+        "recalculated_minutes": 40 if trigger == "edit_punch" else 0,
+    }
+
+
+async def test_unchanged_or_pending_excess_is_not_audited(api):
+    user_id, _ = await _seed_excess_scenario(api)
+    await api.add_punch(user_id, "ENTRY", "18:00")
+    await api.add_punch(user_id, "EXIT", "18:30")
+    adjustments = await api.json("GET", "/adjustments", params={"scope": "team", "month": 9, "year": 2026})
+    excess = next(item for item in adjustments if item["adjustment_type"] == "DAILY_EXCESS")
+    assert excess["amount_minutes"] == 90
+    await api.request("PUT", f"/adjustments/{excess['id']}/review", json={"status": "APPROVED"})
+    for _ in range(2):
+        await daily_summary_service.recalculate_day(user_id, date(2026, 9, 29))
+    assert await _invalidations(api) == []
+
+
+async def test_repeated_invalidations_and_renamed_employee(api, pg_session_factory):
+    user_id, excess = await _seed_excess_scenario(api)
+    async with pg_session_factory() as session:
+        session.add(AuditLog(
+            action="INVALIDATE_DAILY_EXCESS", entity="ADJUSTMENT_REQUESTS", entity_id=excess["id"],
+            old_data={"status": "APPROVED", "amount_hours": 1.0, "approved_amount_hours": 1.0},
+            new_data={"recalculated_minutes": 0},
+        ))
+        await session.commit()
+    await api.request("PUT", f"/adjustments/{excess['id']}/review",
+                      json={"status": "APPROVED", "approved_amount_minutes": 0})
+    await api.add_punch(user_id, "ENTRY", "18:00")
+    await api.add_punch(user_id, "EXIT", "18:30")
+    adjustments = await api.json("GET", "/adjustments", params={"scope": "team", "month": 9, "year": 2026})
+    second = next(item for item in adjustments if item["adjustment_type"] == "DAILY_EXCESS")
+    await api.request("PUT", f"/adjustments/{second['id']}/review",
+                      json={"status": "REJECTED", "comment": "Revisão sintética"})
+    await api.add_punch(user_id, "ENTRY", "19:00")
+    await api.add_punch(user_id, "EXIT", "19:10")
+    await api.request("PUT", f"/users/{user_id}", json={"name": "Colaborador Renomeado"})
+    legacy, first_log, second_log = await _invalidations(api)
+    assert legacy["old_data"] == {"status": "APPROVED", "amount_hours": 1.0, "approved_amount_hours": 1.0}
+    common = {"user_id": user_id, "target_user_name": "Colaborador Renomeado", "target_date": "2026-09-29"}
+    assert first_log["old_data"] == {
+        **common, "status": "APPROVED", "excess_minutes": 60, "authorized_excess_minutes": 0}
+    assert first_log["new_data"]["recalculated_minutes"] == 90
+    assert second_log["old_data"] == {
+        **common, "status": "REJECTED", "excess_minutes": 90, "authorized_excess_minutes": 0}
+    assert second_log["new_data"]["recalculated_minutes"] == 100
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+async def test_audit_pages_do_not_repeat_or_skip_logs_with_same_time(api, pg_session_factory, order):
+    async with pg_session_factory() as session:
+        moment = datetime(2026, 9, 29, 12, tzinfo=UTC)
+        session.add_all([
+            AuditLog(action="TIE", entity="SYSTEM", entity_id=number, timestamp=moment) for number in range(9)
+        ])
+        await session.commit()
+        await session.execute(update(AuditLog).where(AuditLog.entity_id == 0).values(new_data={"moved": True}))
+        await session.commit()
+    ids = []
+    for skip in range(0, 9, 2):
+        page = await api.json("GET", "/audit/", params={"action": "TIE", "order_by": order, "skip": skip, "limit": 2})
+        ids += [item["id"] for item in page]
+    assert ids == sorted(ids, reverse=order == "desc")
+    assert len(set(ids)) == 9
