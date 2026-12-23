@@ -1,6 +1,6 @@
 # Relatórios, planilhas Excel, PDFs e verificação
 
-[![OpenPyXL](https://img.shields.io/badge/OpenPyXL-3.1%2B-217346)](https://openpyxl.readthedocs.io/) [![ReportLab](https://img.shields.io/badge/ReportLab-5.0%2B-B30B00)](https://www.reportlab.com/) [![Pillow](https://img.shields.io/badge/Pillow-12.3%2B-3776AB)](https://python-pillow.org/) [![QRCode](https://img.shields.io/badge/qrcode-8.2%2B-000000)](https://pypi.org/project/qrcode/) [![Hashids](https://img.shields.io/badge/hashids-1.3%2B-5A4FCF)](https://pypi.org/project/hashids/)
+[![OpenPyXL](https://img.shields.io/badge/OpenPyXL-3.1%2B-217346)](https://openpyxl.readthedocs.io/) [![ReportLab](https://img.shields.io/badge/ReportLab-5.1%2B-B30B00)](https://www.reportlab.com/) [![Pillow](https://img.shields.io/badge/Pillow-12.3%2B-3776AB)](https://python-pillow.org/) [![QRCode](https://img.shields.io/badge/qrcode-8.2%2B-000000)](https://pypi.org/project/qrcode/) [![Hashids](https://img.shields.io/badge/hashids-1.3%2B-5A4FCF)](https://pypi.org/project/hashids/)
 
 Funcionamento da geração da planilha mensal em Excel, dos espelhos de ponto em PDF/ZIP, dos comprovantes de batida, da exportação operacional em JSON e da verificação de documentos. A lista de endpoints está em [`endpoints.md`](endpoints.md).
 
