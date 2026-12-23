@@ -58,6 +58,12 @@
 - [ ] Implementar em `init_db`. Expected: PASS.
 - [ ] Commit `fix: permite iniciar sem credenciais iniciais quando já há mantenedor`
 
+### Task 5b: Fechamento com ajustes pendentes (item 3, pedido depois)
+**Files:** Modify `app/features/payroll/payroll_service.py` (`close_period`), `payroll_exceptions.py`; Test `tests/integration/test_api_workflows.py`
+- [ ] Teste: mês com ajuste `PENDING` → 409 e folha aberta; ajuste pendente excluído ou de outro mês não bloqueia; após revisar → fecha. Expected: FAIL.
+- [ ] Consulta dentro do lock exclusivo da competência. Expected: PASS.
+- [ ] Commit `fix: impede fechar folha com ajustes pendentes`
+
 ### Task 6: Remover acesso síncrono (item 12)
 **Files:** repositories `*_repository.py`, services com `hasattr(..., "sync_session")`, `app/shared/deps.py`, `app/database/unit_of_work.py`; testes que usam `db_session_mock`
 **Interfaces:** Produces: services aceitam só `AsyncSession`. Permanecem síncronos: `calculate_in_session` e o que ele chama (`run_sync`/eventos), `initial_data`.

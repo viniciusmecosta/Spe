@@ -25,6 +25,8 @@ from app.shared.enums import UserRole
 
 @pytest.fixture(autouse=True)
 def mock_payroll_queue(mocker):
+    mocker.patch('app.features.payroll.payroll_service.async_adjustment_repository.has_pending_in_month',
+                 new_callable=AsyncMock, return_value=False)
     return mocker.patch('app.features.payroll.payroll_service.enqueue', new_callable=AsyncMock)
 
 

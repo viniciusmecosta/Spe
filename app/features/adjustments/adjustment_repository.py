@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Any
 
-from sqlalchemy import and_, delete, desc, func, select
+from sqlalchemy import and_, delete, desc, exists, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, selectinload
 
@@ -344,6 +344,14 @@ class AsyncAdjustmentRepository(AsyncBaseRepository[AdjustmentRequest, Adjustmen
             stmt = stmt.where(AdjustmentRequest.target_date >= from_date)
         result = await db.scalar(stmt)
         return result or 0
+
+    async def has_pending_in_month(self, db: AsyncSession, month: int, year: int) -> bool:
+        return bool(await db.scalar(select(exists().where(
+            AdjustmentRequest.status == AdjustmentStatus.PENDING,
+            AdjustmentRequest.deleted_at.is_(None),
+            extract("month", AdjustmentRequest.target_date) == month,
+            extract("year", AdjustmentRequest.target_date) == year,
+        ))))
 
     async def get_waivers_by_user_and_date(
             self, db: AsyncSession, user_id: int, target_date: date

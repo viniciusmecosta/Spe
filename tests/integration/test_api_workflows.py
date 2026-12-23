@@ -146,6 +146,9 @@ async def test_schedule_records_reports_and_payroll(api):
     assert pdf.content.startswith(b"%PDF")
     archive = await api.request("GET", "/timesheets/all/pdf", params=PERIOD)
     assert archive.content.startswith(b"PK")
+    await api.request("POST", "/payroll/2026/9/transitions", 400, json={"action": "CLOSE"})
+    for item in await api.json("GET", "/adjustments", params={**PERIOD, "scope": "team", "status": "PENDING"}):
+        await api.request("PUT", f"/adjustments/{item['id']}/review", json={"status": "APPROVED"})
     closure = (await api.json("POST", "/payroll/2026/9/transitions", json={"action": "CLOSE"}))["closure"]
     await api.request("GET", "/payroll/", params=PERIOD)
     await api.request("POST", "/adjustments/admin/waive", 400, json={
@@ -347,3 +350,22 @@ async def test_canonical_record_and_review_contracts_preserve_authorization(api)
     history = await api.json('GET', '/reports/history', params={'user_id': user_id, **PERIOD})
     assert history['month'] == PERIOD['month']
     await api.request('GET', '/anomalies', params={'user_id': user_id, **PERIOD})
+
+
+async def test_payroll_close_requires_reviewed_adjustments(api, pg_session_factory):
+    user_id = await api.create_employee()
+    async with pg_session_factory() as session:
+        pending, deleted, other_month = (
+            AdjustmentRequest(user_id=user_id, adjustment_type=AdjustmentType.WAIVER, target_date=target,
+                              amount_minutes=60, deleted_at=deleted_at)
+            for target, deleted_at in ((date(2026, 9, 1), None), (date(2026, 9, 2), fixed_clock()[0]),
+                                       (date(2026, 8, 31), None))
+        )
+        session.add_all([pending, deleted, other_month])
+        await session.commit()
+        pending_id = pending.id
+    path = "/payroll/2026/9/transitions"
+    await api.request("POST", path, 400, json={"action": "CLOSE"})
+    assert not (await api.json("GET", "/payroll/", params={"year": 2026}))[3]["is_closed"]
+    await api.request("PUT", f"/adjustments/{pending_id}/review", json={"status": "REJECTED", "comment": "Revisado"})
+    await api.request("POST", path, json={"action": "CLOSE"})

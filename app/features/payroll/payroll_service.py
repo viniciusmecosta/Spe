@@ -19,11 +19,15 @@ from app.core.config import settings
 from app.database.errors import constraint_name
 from app.database.payroll_lock import lock_payroll_periods
 from app.database.unit_of_work import transactional, unit_of_work
+from app.features.adjustments.adjustment_repository import (
+    async_adjustment_repository,
+)
 from app.features.payroll.payroll_exceptions import (
     PayrollAlreadyClosedError,
     PayrollClosureNotFoundError,
     PayrollInvalidPeriodError,
     PayrollNotClosedError,
+    PayrollPendingAdjustmentsError,
     PayrollPeriodClosedError,
     PayrollPermissionError,
     PayrollReportGenerationError,
@@ -239,6 +243,8 @@ class PayrollService:
             raise PayrollAlreadyClosedError(
                 f"A folha de ponto referente a {month:02d}/{year} já está fechada."
             )
+        if await async_adjustment_repository.has_pending_in_month(session, month, year):
+            raise PayrollPendingAdjustmentsError()
 
         try:
             res = excel_service.generate_excel_report(session, month, year, None, current_user)
