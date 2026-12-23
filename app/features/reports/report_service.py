@@ -307,6 +307,7 @@ class ReportService:
     async def _validate_manager_export_permission(self, session, month: int, year: int) -> None:
         stmt = select(exists().where(
             AdjustmentRequest.status == AdjustmentStatus.PENDING,
+            AdjustmentRequest.deleted_at.is_(None),
             extract("month", AdjustmentRequest.target_date) == month,
             extract("year", AdjustmentRequest.target_date) == year,
         ))

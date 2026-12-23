@@ -11,6 +11,7 @@ from app.features.daily_summaries.daily_summary_models import DailySummary
 from app.features.holidays.holiday_models import Holiday
 from app.features.reports.dashboard_service import dashboard_service
 from app.features.reports.excel_service import excel_service
+from app.features.reports.report_exceptions import PendingAdjustmentsExistError
 from app.features.reports.report_service import report_service
 from app.features.time_records.time_record_models import TimeRecord
 from app.features.time_records.time_record_repository import (
@@ -131,3 +132,22 @@ async def test_last_punch_loads_a_single_record(pg_session_factory):
         finally:
             event.remove(TimeRecord, "load", record)
         assert (last.id, loaded) == (expected, [expected])
+
+
+async def test_manager_export_is_blocked_only_by_visible_pending_adjustments(pg_session_factory):
+    async with pg_session_factory() as session:
+        manager = User(username="gestor", name="Gestor", role=UserRole.MANAGER, password_hash="x")
+        session.add(manager)
+        await session.flush()
+        adjustment = AdjustmentRequest(user_id=manager.id, adjustment_type=AdjustmentType.WAIVER,
+                                       target_date=date(YEAR, MONTH, 1), amount_minutes=60)
+        session.add(adjustment)
+        await session.commit()
+        now = datetime(YEAR, MONTH + 1, 1)
+
+        with pytest.raises(PendingAdjustmentsExistError):
+            await report_service.validate_excel_export_permission(session, manager, MONTH, YEAR, now)
+
+        adjustment.deleted_at = datetime(YEAR, MONTH, 2, tzinfo=TZ)
+        await session.commit()
+        await report_service.validate_excel_export_permission(session, manager, MONTH, YEAR, now)
