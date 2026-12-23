@@ -12,6 +12,7 @@ from fastapi import BackgroundTasks, Depends
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.database.errors import constraint_name
@@ -168,7 +169,12 @@ class PayrollService:
         else:
             max_month = 0
 
-        stmt = select(PayrollClosure).where(PayrollClosure.year == year).order_by(PayrollClosure.id.asc())
+        stmt = (
+            select(PayrollClosure)
+            .options(selectinload(PayrollClosure.closed_by), selectinload(PayrollClosure.deleter))
+            .where(PayrollClosure.year == year)
+            .order_by(PayrollClosure.id.asc())
+        )
         all_closures = list((await session.scalars(stmt)).all())
 
         closures_by_month: dict[int, list[PayrollClosure]] = {}
