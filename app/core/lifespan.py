@@ -49,10 +49,14 @@ async def lifespan(app: FastAPI):
                       max_instances=1, coalesce=True)
 
     from app.features.system.job_queue import process_once
-    from app.features.system.notification_jobs import cleanup_delivered_attachments
+    from app.features.system.notification_jobs import (
+        cleanup_delivered_attachments,
+        purge_expired_jobs,
+    )
     scheduler.add_job(process_once, 'interval', seconds=30, id='durable_jobs', max_instances=1, coalesce=True)
     scheduler.add_job(cleanup_delivered_attachments, 'interval', hours=1, id='delivery_cleanup',
                       max_instances=1, coalesce=True)
+    scheduler.add_job(purge_expired_jobs, 'interval', hours=1, id='expired_jobs', max_instances=1, coalesce=True)
     scheduler.start()
     try:
         yield

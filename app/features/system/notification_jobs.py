@@ -9,15 +9,15 @@ from datetime import date, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from app.core.config import settings
+from app.core.config import is_dev, settings
 from app.core.logger import get_log_path
 from app.core.redaction import redact
 from app.database.session import get_async_session_context
 from app.features.system.delivery_result import DeliveryResult
 from app.features.system.email_service import email_service
-from app.features.system.job_queue import checkpoint, utc_now
+from app.features.system.job_queue import TERMINAL, checkpoint, utc_now
 from app.features.system.notification_context import company_context, company_identity
 from app.features.system.system_models import BackgroundJob
 from app.features.system.system_repository import async_routine_log_repository
@@ -52,6 +52,19 @@ async def cleanup_delivered_attachments():
             ))).all())
         for job_id in completed:
             await asyncio.to_thread(_remove_delivered_files, job_id)
+
+
+async def purge_expired_jobs() -> None:
+    if is_dev():
+        return
+    cutoff = utc_now() - timedelta(days=settings.ROUTINE_LOG_RETENTION_DAYS)
+    async with get_async_session_context() as session:
+        expired = (await session.scalars(select(BackgroundJob.id).where(
+            BackgroundJob.status.in_(TERMINAL), BackgroundJob.finished_at < cutoff,
+        ).with_for_update(skip_locked=True))).all()
+        for job_id in expired:
+            await asyncio.to_thread(_remove_delivered_files, job_id)
+        await session.execute(delete(BackgroundJob).where(BackgroundJob.id.in_(expired)))
 
 
 def _retain_file(job_id: int, source: str, filename: str) -> tuple[str, str]:
