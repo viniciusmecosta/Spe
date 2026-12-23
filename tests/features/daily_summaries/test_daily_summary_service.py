@@ -442,7 +442,11 @@ async def test_calculate_user_day_invalidates_changed_reviewed_excess(mocker):
     service._calculate_user_day(session, 1, day, refresh_excess=True)
 
     assert reviewed.deleted_at is not None
-    assert session.add.call_args.args[0].action == "INVALIDATE_DAILY_EXCESS"
+    audit = session.add.call_args.args[0]
+    assert audit.action == "INVALIDATE_DAILY_EXCESS"
+    assert audit.old_data["excess_minutes"] == 60
+    assert audit.old_data["authorized_excess_minutes"] == 30
+    assert audit.new_data["recalculated_minutes"] == 120
     evaluate.assert_called_once_with(session, 1, day)
     assert calculate.call_count == 2
     upsert.assert_called_once()
@@ -618,7 +622,7 @@ async def test_schedule_change_preserves_reviewed_excess_in_history():
     session.add = MagicMock()
     user = User(id=1, name="Tester")
     user.historical_schedules = []
-    session.scalar.return_value = user
+    session.scalar.side_effect = [user, None]
     previous = MagicMock()
     previous.all.return_value = [reviewed]
     empty = MagicMock()
@@ -643,7 +647,7 @@ async def test_schedule_change_preserves_reviewed_excess_in_history():
     )
     assert audit.entity_id == 42
     assert audit.old_data["status"] == AdjustmentStatus.APPROVED.value
-    assert audit.new_data["reason"] == "SCHEDULE_CHANGED"
+    assert audit.new_data == {"reason": "SCHEDULE_CHANGED", "recalculated_minutes": 0}
 
 
 @pytest.mark.asyncio

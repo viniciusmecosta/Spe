@@ -137,3 +137,51 @@ async def test_holiday_removes_excess_and_deletion_restores_it(api, pg_session_f
         ))
         assert (row.worked_minutes, row.accounted_minutes, row.expected_minutes, row.excess_minutes) == (540, 480, 480, 60)
         assert pending is not None
+
+
+@pytest.mark.parametrize(("review", "authorized"), [
+    ({"status": "APPROVED"}, 60),
+    ({"status": "APPROVED", "approved_amount_minutes": 30}, 30),
+    ({"status": "REJECTED", "comment": "Revisão sintética"}, 0),
+])
+@pytest.mark.parametrize("trigger", ["punch", "schedule"])
+async def test_invalidated_excess_audit_identifies_employee_day_and_minutes(
+    api, pg_session_factory, review, authorized, trigger,
+):
+    user_id, excess = await _seed_excess_scenario(api)
+    await api.request("PUT", f"/adjustments/{excess['id']}/review", json=review)
+    if trigger == "punch":
+        await api.add_punch(user_id, "ENTRY", "18:00")
+        await api.add_punch(user_id, "EXIT", "18:30")
+        reason = "Excedente do dia recalculado"
+    else:
+        await api.request("PUT", "/schedules/bulk/2026-09-01/2026-09-30", json={
+            "valid_from": "2026-09-01", "valid_until": "2026-09-30", "users": [{
+                "user_id": user_id, "schedules": [{"day_of_week": 1, "daily_minutes": 450,
+                  "entry_1": "08:00", "exit_1": "12:00", "entry_2": "13:00", "exit_2": "16:30",
+                  "is_daily_excess_enabled": True}],
+            }],
+        })
+        reason = "SCHEDULE_CHANGED"
+    employee = await api.json("GET", f"/users/{user_id}")
+    logs = await api.json("GET", "/audit/", params={"action": "INVALIDATE_DAILY_EXCESS"})
+    log = next(item for item in logs if item["entity_id"] == excess["id"])
+    assert log["old_data"] == {
+        "user_id": user_id,
+        "target_user_name": employee["name"],
+        "target_date": "2026-09-29",
+        "status": review["status"],
+        "excess_minutes": 60,
+        "authorized_excess_minutes": authorized,
+    }
+    assert log["new_data"] == {"reason": reason, "recalculated_minutes": 90}
+    async with pg_session_factory() as session:
+        stored = await session.scalar(select(AuditLog).where(AuditLog.id == log["id"]))
+        assert "target_user_name" not in stored.old_data
+    async with pg_session_factory() as session:
+        pending = await session.scalar(select(AdjustmentRequest).where(
+            AdjustmentRequest.user_id == user_id, AdjustmentRequest.target_date == date(2026, 9, 29),
+            AdjustmentRequest.adjustment_type == AdjustmentType.DAILY_EXCESS,
+            AdjustmentRequest.deleted_at.is_(None),
+        ))
+        assert (pending.status.value, pending.amount_minutes) == ("PENDING", 90)

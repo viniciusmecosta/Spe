@@ -4,13 +4,15 @@ from enum import Enum
 from typing import Annotated, Any
 
 from fastapi import Depends
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.system.system_repository import (
     AsyncAuditRepository,
     async_audit_repository,
 )
-from app.features.system.system_schemas import AuditLogCreate
+from app.features.system.system_schemas import AuditLogCreate, AuditLogResponse
+from app.features.users.user_models import User
 from app.shared import deps
 from app.shared.audit_data import SENSITIVE_AUDIT_FIELDS, sanitize_audit_data
 
@@ -158,10 +160,29 @@ class AuditService:
                  order_by: str = "desc", skip: int = 0, limit: int = 100):
         session = db if db is not None else self.db
         assert session is not None
-        return await self.repo.get_logs(
+        logs = await self.repo.get_logs(
             session, action=action, start_date=start_date, end_date=end_date,
             order_by=order_by, skip=skip, limit=limit
         )
+        return await self._add_invalidated_excess_names(session, logs)
+
+    @staticmethod
+    async def _add_invalidated_excess_names(session: AsyncSession, logs: list) -> list:
+        user_ids = {
+            log.old_data["user_id"] for log in logs
+            if log.action == "INVALIDATE_DAILY_EXCESS" and "user_id" in (log.old_data or {})
+        }
+        if not user_ids:
+            return logs
+        rows = await session.execute(select(User.id, User.name).where(User.id.in_(user_ids)))
+        names = {user_id: name for user_id, name in rows if name}
+        responses = [AuditLogResponse.model_validate(log) for log in logs]
+        for response in responses:
+            if response.action == "INVALIDATE_DAILY_EXCESS" and response.old_data:
+                name = names.get(response.old_data.get("user_id"))
+                if name:
+                    response.old_data["target_user_name"] = name
+        return responses
 
     async def async_log(
             self,
