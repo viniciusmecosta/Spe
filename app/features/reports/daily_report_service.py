@@ -45,7 +45,7 @@ class DailyReportService:
 
             anomalies_list = await anomaly_service.get_anomalies(session, target_date, target_date)
 
-            names = {user.id: user.name for _, user in records}
+            names = {user.id: user.name or "" for _, user in records}
             names.update({a.user_id: a.user_name for a in anomalies_list})
             report_names = build_report_names(names)
             anomalies_descriptions = [f"{report_names[a.user_id]}: {a.description}" for a
