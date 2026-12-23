@@ -76,13 +76,35 @@ async def test_password_reset_revokes_old_tokens_and_new_login_works(authorized_
     client, actors = authorized_client
     employee = actors[UserRole.EMPLOYEE]
     old_headers = authorization(employee)
-    response = await client.put('/api/v1/users/me', headers=old_headers, json={'password': 'new-password123'})
+    response = await client.put('/api/v1/users/me', headers=old_headers, json={
+        'current_password': 'password123', 'password': 'new-password123'})
     assert response.status_code == 200
     response = await client.get('/api/v1/auth/me', headers=old_headers)
     assert response.status_code == 401
     response = await client.post('/api/v1/auth/login', data={'username': employee.username, 'password': 'new-password123'})
     assert response.status_code == 200
     response = await client.get('/api/v1/auth/me', headers={'Authorization': 'Bearer ' + response.json()['access_token']})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize('current', [None, '', 'wrong-password'])
+async def test_employee_needs_current_password_to_change_it(authorized_client, current):
+    client, actors = authorized_client
+    employee = actors[UserRole.EMPLOYEE]
+    response = await client.put('/api/v1/users/me', headers=authorization(employee), json={
+        'current_password': current, 'password': 'new-password123'})
+    assert response.status_code == 400
+    response = await client.post('/api/v1/auth/login', data={'username': employee.username, 'password': 'password123'})
+    assert response.status_code == 200
+    response = await client.put('/api/v1/users/me', headers=authorization(employee), json={'name': 'Novo Nome'})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize('role', [UserRole.MANAGER, UserRole.MAINTAINER])
+async def test_manager_changes_own_password_without_current_one(authorized_client, role):
+    client, actors = authorized_client
+    response = await client.put('/api/v1/users/me', headers=authorization(actors[role]),
+                                json={'password': 'new-password123'})
     assert response.status_code == 200
 
 

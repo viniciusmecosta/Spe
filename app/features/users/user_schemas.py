@@ -183,6 +183,7 @@ class UserUpdate(BaseModel):
 
 class UserUpdateMe(BaseModel):
     name: str | None = None
+    current_password: str | None = Field(default=None, max_length=256)
     password: PasswordInput | None = None
     email: EmailStr | None = None
     endereco: str | None = None
