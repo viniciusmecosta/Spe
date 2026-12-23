@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, status
@@ -67,7 +67,7 @@ class TimeRecordAdminService:
         return record
 
     async def _handle_admin_update_invalidations(self, db: Any, record: TimeRecord, obj_in: TimeRecordUpdate,
-                                           old_date: datetime.date, new_date: datetime.date,
+                                           old_date: date, new_date: date,
                                            new_record_type: RecordType):
         if record.record_type == RecordType.ENTRY and await time_record_change_service.is_first_entry_affected(
                 db, record.user_id, old_date, record_id=record.id
@@ -112,7 +112,7 @@ class TimeRecordAdminService:
 
     async def _commit_and_audit_admin_delete(self, session: Any, manager_id: int, old_data: dict,
                                              justification: str):
-        await self.repo.delete(session, old_data.get("id"), manager_id)
+        await self.repo.delete(session, old_data["id"], manager_id)
         await session.flush()
         await persist_changes(session)
         await audit_service.async_log_change(session, manager_id, "DELETE_RECORD_ADMIN", old_model=old_data,

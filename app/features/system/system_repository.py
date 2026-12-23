@@ -1,6 +1,7 @@
 from datetime import date, datetime, time
+from typing import cast
 
-from sqlalchemy import asc, desc, exists, select
+from sqlalchemy import CursorResult, asc, desc, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -168,7 +169,7 @@ class AsyncRoutineLogRepository(AsyncBaseRepository[RoutineLog, RoutineLogCreate
     ) -> int:
         from sqlalchemy import delete
         stmt = delete(RoutineLog).where(RoutineLog.execution_time < normalize_datetime(cutoff_date))
-        res = await db.execute(stmt)
+        res = cast(CursorResult, await db.execute(stmt))
         await db.commit()
         return res.rowcount or 0
 

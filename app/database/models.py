@@ -20,7 +20,7 @@ MODEL_MODULES = (
 for module in MODEL_MODULES:
     import_module(module)
 
-INDEXES = {
+INDEXES: dict[str, list[tuple[str, list, dict]]] = {
     "companies": [("ix_companies_default_printer_id", ["default_printer_id"], {})],
     "printers": [("ix_printers_company_id", ["company_id"], {})],
     "users": [

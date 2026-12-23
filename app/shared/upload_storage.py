@@ -10,7 +10,7 @@ import zlib
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import BinaryIO
+from typing import IO, BinaryIO
 
 from fastapi import UploadFile
 from PIL import Image
@@ -74,7 +74,7 @@ class UploadStorage:
             raise DomainException('Formato de arquivo não permitido para este envio.')
         return extension
 
-    def _copy_bounded(self, source: BinaryIO, destination: BinaryIO, limit: int) -> int:
+    def _copy_bounded(self, source: BinaryIO, destination: IO[bytes], limit: int) -> int:
         size = 0
         while chunk := source.read(min(65536, limit - size + 1)):
             size += len(chunk)

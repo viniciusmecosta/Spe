@@ -54,23 +54,23 @@ plugins = [
 ]
 
 ignore_missing_imports = true
-disable_error_code = [
-    "arg-type",
-    "union-attr",
-    "attr-defined",
-    "assignment",
-    "call-arg",
-    "return-value",
-    "var-annotated",
-    "import-untyped",
-    "valid-type",
-    "operator",
-    "type-var",
-    "annotation-unchecked",
-    "dict-item",
-    "list-item",
-    "misc"
+# Parâmetros injetados usam "= None"; Depends() exige o tipo concreto na anotação.
+implicit_optional = true
+
+[[tool.mypy.overrides]]
+# O FastAPI converte o retorno do ORM para o schema anotado.
+module = [
+    "app.features.adjustments.adjustment_router",
+    "app.features.auth.auth_router",
+    "app.features.devices.device_router",
+    "app.features.holidays.holiday_router",
+    "app.features.payroll.payroll_router",
+    "app.features.printers.printer_router",
+    "app.features.time_records.time_record_router",
+    "app.features.users.user_router",
+    "app.features.users.work_schedule_router",
 ]
+disable_error_code = ["return-value"]
 
 [tool.coverage.run]
 source = ["app", "alembic"]

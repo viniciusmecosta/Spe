@@ -144,11 +144,11 @@ class UserWorkScheduleService:
                 cfg = existing_map.get((uid, dow))
                 try:
                     if cfg:
-                        await self.check_schedule_overlap(session, uid, dow, new_valid_from, new_valid_until,
+                        await self.check_schedule_overlap(session, user.id, dow, new_valid_from, new_valid_until,
                                                           ignore_id=cfg.id)
                         to_update.append((cfg, sch_data))
                     else:
-                        await self.check_schedule_overlap(session, uid, dow, new_valid_from, new_valid_until)
+                        await self.check_schedule_overlap(session, user.id, dow, new_valid_from, new_valid_until)
                         to_create.append((user, sch_data))
                 except ScheduleOverlapError as e:
                     errors.append(f"Usuário {user.name}: {e!s}")
@@ -189,7 +189,7 @@ class UserWorkScheduleService:
         )
         configs = list((await session.scalars(stmt)).all())
 
-        groups = defaultdict(lambda: defaultdict(list))
+        groups: defaultdict[tuple, defaultdict[int, list]] = defaultdict(lambda: defaultdict(list))
         for cfg in configs:
             key = (cfg.valid_from, cfg.valid_until)
             groups[key][cfg.user_id].append(self._extract_schedule_item(cfg))
@@ -262,6 +262,7 @@ class UserWorkScheduleService:
                                   current_user_id: int = 0):
         session = db if db is not None else self.db
         assert session is not None
+        assert bulk_data is not None
         if hasattr(bulk_data, "model_dump"):
             bulk_data = bulk_data.model_dump(exclude_unset=True)
         valid_from = bulk_data.get('valid_from')
@@ -321,6 +322,7 @@ class UserWorkScheduleService:
                                     current_user_id: int = 0):
         session = db if db is not None else self.db
         assert session is not None
+        assert bulk_data is not None and old_valid_from is not None and old_valid_until is not None
         if hasattr(bulk_data, "model_dump"):
             bulk_data = bulk_data.model_dump(exclude_unset=True)
         new_valid_from = bulk_data.get('valid_from')
@@ -401,6 +403,7 @@ class UserWorkScheduleService:
                                     current_user_id: int = 0):
         session = db if db is not None else self.db
         assert session is not None
+        assert valid_from is not None and valid_until is not None
         await self._lock_mutations(session)
         await self.check_payroll_closure(session, valid_from, valid_until)
 

@@ -1,13 +1,13 @@
-from typing import Any
+from typing import TYPE_CHECKING, ClassVar
 
-from sqlalchemy.orm import as_declarative, declared_attr
+from sqlalchemy import Table
+from sqlalchemy.orm import DeclarativeBase, declared_attr
 
 
-@as_declarative()
-class Base:
-    id: Any
-    __name__: str
+class Base(DeclarativeBase):
+    if TYPE_CHECKING:
+        __table__: ClassVar[Table]
 
-    @declared_attr
+    @declared_attr.directive
     def __tablename__(cls) -> str:
         return cls.__name__.lower()

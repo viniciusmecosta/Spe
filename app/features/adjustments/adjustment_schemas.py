@@ -110,12 +110,12 @@ class AdjustmentRequestResponse(AdjustmentRequestBase):
     attachments: list[AdjustmentAttachmentResponse] = []
     time_records: list[TimeRecordSimple] = []
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def amount_minutes(self) -> int | None:
         return round(self.amount_hours * 60) if self.amount_hours is not None else None
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def approved_amount_minutes(self) -> int | None:
         return round(self.approved_amount_hours * 60) if self.approved_amount_hours is not None else None

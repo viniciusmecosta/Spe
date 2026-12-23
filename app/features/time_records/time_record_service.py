@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -132,7 +133,7 @@ class TimeRecordService:
     async def create_record(
         self, *, record_in: ManualTimeRecordCreate | TimeRecordCreateAdmin,
         current_user: User, request: Request, background_tasks: BackgroundTasks,
-    ) -> TimeRecordResponse:
+    ) -> TimeRecord:
         if isinstance(record_in, TimeRecordCreateAdmin):
             if current_user.role not in (UserRole.MANAGER, UserRole.MAINTAINER):
                 raise TimeRecordAccessDeniedError()
@@ -367,7 +368,7 @@ class TimeRecordService:
             raise ReceiptAccessDeniedError()
         return record
 
-    def _build_receipt_timeline(self, timeline: list[TimeRecord]) -> list[ReceiptTimelineItem]:
+    def _build_receipt_timeline(self, timeline: Sequence[Any]) -> list[ReceiptTimelineItem]:
         timeline_items: list[ReceiptTimelineItem] = []
         if timeline and hasattr(timeline[0], "action"):
             for t in timeline:

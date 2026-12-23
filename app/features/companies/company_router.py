@@ -30,6 +30,8 @@ async def get_company(
         service: Annotated[CompanyService, Depends()],
 ) -> CompanyResponse | None:
     company = await service.get_company()
+    if company is None:
+        return None
     return service.enrich_logo_url(company, str(request.base_url))
 
 

@@ -153,7 +153,7 @@ class AsyncUserRepository(AsyncBaseRepository[User, UserCreate, UserUpdate]):
         await db.refresh(db_obj, attribute_names=["biometrics"])
         current_biometrics = {b.id: b for b in db_obj.biometrics}
         new_biometrics_list = []
-        seen_indices = set()
+        seen_indices: set[int] = set()
         for bio_data in biometrics_in:
             bio_id, sensor_idx, f_id = self._get_bio_fields(bio_data)
             await self._validate_sensor_idx(db, sensor_idx, db_obj.id, seen_indices)

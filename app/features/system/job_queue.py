@@ -4,9 +4,10 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import asyncpg
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import CursorResult, and_, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.config import settings
@@ -86,14 +87,14 @@ async def claim() -> dict | None:
 async def checkpoint(job: dict, status: str = 'PROCESSING', delay: int = 0) -> bool:
     now = utc_now()
     async with get_async_session_context() as session:
-        result = await session.execute(update(BackgroundJob).where(
+        result = cast(CursorResult, await session.execute(update(BackgroundJob).where(
             BackgroundJob.id == job['id'], BackgroundJob.lease_token == job['token'],
             BackgroundJob.status == 'PROCESSING',
         ).values(status=status, result=copy.deepcopy(job['result']), updated_at=now,
                  lease_until=now + timedelta(seconds=LEASE_SECONDS),
                  next_attempt_at=now + timedelta(seconds=delay),
                  finished_at=now if status in TERMINAL else None,
-                 **({'deduplication_key': None} if status in TERMINAL and job['kind'] == 'REPROCESS' else {})))
+                 **({'deduplication_key': None} if status in TERMINAL and job['kind'] == 'REPROCESS' else {}))))
         if result.rowcount != 1:
             return False
         if status in TERMINAL:
@@ -109,10 +110,10 @@ async def keep_lease(job: dict):
     while True:
         await asyncio.sleep(LEASE_SECONDS / 3)
         async with get_async_session_context() as session:
-            result = await session.execute(update(BackgroundJob).where(
+            result = cast(CursorResult, await session.execute(update(BackgroundJob).where(
                 BackgroundJob.id == job['id'], BackgroundJob.lease_token == job['token'],
                 BackgroundJob.status == 'PROCESSING',
-            ).values(lease_until=utc_now() + timedelta(seconds=LEASE_SECONDS)))
+            ).values(lease_until=utc_now() + timedelta(seconds=LEASE_SECONDS))))
             if result.rowcount != 1:
                 released = await session.scalar(select(BackgroundJob.id).where(
                     BackgroundJob.id == job['id'], BackgroundJob.lease_token == job['token'],

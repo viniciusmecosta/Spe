@@ -11,8 +11,8 @@ from app.database.unit_of_work import persist_changes
 
 class AsyncBaseRepository[
     ModelType: Base,
-    CreateSchemaType: BaseModel | dict[str, Any],
-    UpdateSchemaType: BaseModel | dict[str, Any],
+    CreateSchemaType: BaseModel | Base | dict[str, Any],
+    UpdateSchemaType: BaseModel | Base | dict[str, Any],
 ]:
     def __init__(self, model: type[ModelType]):
         self.model = model
@@ -29,6 +29,7 @@ class AsyncBaseRepository[
 
     async def create(self, db: AsyncSession, obj_in: CreateSchemaType | None = None) -> ModelType:
         assert obj_in is not None
+        create_data: dict[str, Any]
         if isinstance(obj_in, dict):
             create_data = obj_in
         elif hasattr(obj_in, "model_dump"):

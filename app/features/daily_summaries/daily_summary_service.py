@@ -92,7 +92,7 @@ class DailySummaryService:
         )
 
     @staticmethod
-    def _expected_seconds(row, schedule, is_holiday: bool) -> int:
+    def _expected_seconds(row, schedule, is_holiday: bool) -> float:
         if row is not None:
             return minutes_to_seconds(row.expected_minutes)
         if schedule is not None and not is_holiday:

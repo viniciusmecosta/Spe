@@ -5,13 +5,13 @@ from calendar import monthrange
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Annotated, BinaryIO, Literal, cast
+from typing import IO, Annotated, Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import select, tuple_
+from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -33,17 +33,17 @@ EXPORT_READ_SIZE = 64 * 1024
 
 
 def _json_bytes(value: object, *, canonical: bool = False) -> bytes:
-    options = {"sort_keys": True, "separators": (",", ":")} if canonical else {}
+    options: dict[str, Any] = {"sort_keys": True, "separators": (",", ":")} if canonical else {}
     return json.dumps(value, ensure_ascii=False, **options).encode("utf-8")
 
 
 @contextmanager
-def _export_file() -> Iterator[BinaryIO]:
+def _export_file() -> Iterator[IO[bytes]]:
     with tempfile.SpooledTemporaryFile(max_size=EXPORT_MEMORY_LIMIT, mode="w+b") as file:
         yield file
 
 
-async def _read_export_file(file: BinaryIO, stack: ExitStack) -> AsyncIterator[bytes]:
+async def _read_export_file(file: IO[bytes], stack: ExitStack) -> AsyncIterator[bytes]:
     with stack:
         while chunk := await run_in_threadpool(file.read, EXPORT_READ_SIZE):
             yield chunk
@@ -58,6 +58,7 @@ class OperationalExportService:
     ) -> AsyncIterator[list[dict]]:
         cursor: tuple[datetime, int] | None = None
         while True:
+            statement: Select[Any]
             if user_id is None:
                 statement = select(TimeRecord, User.name).join(User, TimeRecord.user_id == User.id)
             else:
@@ -174,6 +175,7 @@ class OperationalExportService:
             return await self._export_marcacoes(
                 payload, (TimeRecord.record_datetime >= start, TimeRecord.record_datetime < end), user_id, tz, filename
             )
+        assert user_id is not None
         report = await ReportService(self.db).get_advanced_user_report_or_404(
             user_id=user_id, month=month, year=year, current_user=user,
         )

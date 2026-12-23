@@ -55,7 +55,7 @@ class DailyReportService:
                 return template_service.get_daily_report_html(day_name, formatted_date, False, {},
                                                               anomalies_descriptions)
 
-            user_activity = {}
+            user_activity: dict[str, list] = {}
             for record, user in records:
                 short_name = report_names[user.id]
                 if short_name not in user_activity:

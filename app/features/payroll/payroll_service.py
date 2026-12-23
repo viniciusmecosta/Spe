@@ -171,7 +171,7 @@ class PayrollService:
         stmt = select(PayrollClosure).where(PayrollClosure.year == year).order_by(PayrollClosure.id.asc())
         all_closures = list((await session.scalars(stmt)).all())
 
-        closures_by_month = {}
+        closures_by_month: dict[int, list[PayrollClosure]] = {}
         for c in all_closures:
             if c.month not in closures_by_month:
                 closures_by_month[c.month] = []

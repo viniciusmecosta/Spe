@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, HTTPException, UploadFile, status
 from sqlalchemy import select
@@ -134,7 +134,7 @@ class AdjustmentService:
             year: int | None = None, status: str | None = None,
             order_by: str = "created_at", order_direction: str = "desc",
     ) -> list[AdjustmentRequest]:
-        filters = {"skip": skip, "limit": limit, "month": month, "year": year, "status": status,
+        filters: dict[str, Any] = {"skip": skip, "limit": limit, "month": month, "year": year, "status": status,
                    "order_by": order_by, "order_direction": order_direction}
         if scope == "mine":
             return await self.get_my_enriched(user_id=current_user.id, **filters)
