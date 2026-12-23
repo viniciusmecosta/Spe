@@ -75,7 +75,7 @@ class EmailService:
         context.verify_mode = ssl.CERT_REQUIRED
         if settings.SMTP_PORT == 465:
             return smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=60, context=context)
-        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=60)
+        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=60)  # NOSONAR(S5332) STARTTLS é obrigatório logo abaixo
         try:
             server.ehlo()
             server.starttls(context=context)
