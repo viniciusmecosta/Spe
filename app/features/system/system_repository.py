@@ -33,7 +33,7 @@ def _build_audit_logs_stmt(
         dt_end = normalize_datetime(datetime.combine(end_date, time.max))
         stmt = stmt.where(AuditLog.timestamp <= dt_end)
     order_fn = asc if order_by.lower() == "asc" else desc
-    return stmt.order_by(order_fn(AuditLog.timestamp)).offset(skip).limit(limit)
+    return stmt.order_by(order_fn(AuditLog.timestamp), order_fn(AuditLog.id)).offset(skip).limit(limit)
 
 
 def _build_routine_logs_stmt(

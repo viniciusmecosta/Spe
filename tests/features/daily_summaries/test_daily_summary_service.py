@@ -442,7 +442,11 @@ async def test_calculate_user_day_invalidates_changed_reviewed_excess(mocker):
     service._calculate_user_day(session, 1, day, refresh_excess=True)
 
     assert reviewed.deleted_at is not None
-    assert session.add.call_args.args[0].action == "INVALIDATE_DAILY_EXCESS"
+    audit = session.add.call_args.args[0]
+    assert audit.action == "INVALIDATE_DAILY_EXCESS"
+    assert audit.old_data["excess_minutes"] == 60
+    assert audit.old_data["authorized_excess_minutes"] == 30
+    assert audit.new_data["recalculated_minutes"] == 120
     evaluate.assert_called_once_with(session, 1, day)
     assert calculate.call_count == 2
     upsert.assert_called_once()
@@ -618,7 +622,7 @@ async def test_schedule_change_preserves_reviewed_excess_in_history():
     session.add = MagicMock()
     user = User(id=1, name="Tester")
     user.historical_schedules = []
-    session.scalar.return_value = user
+    session.scalar.side_effect = [user, None]
     previous = MagicMock()
     previous.all.return_value = [reviewed]
     empty = MagicMock()
@@ -643,7 +647,7 @@ async def test_schedule_change_preserves_reviewed_excess_in_history():
     )
     assert audit.entity_id == 42
     assert audit.old_data["status"] == AdjustmentStatus.APPROVED.value
-    assert audit.new_data["reason"] == "SCHEDULE_CHANGED"
+    assert audit.new_data == {"reason": "SCHEDULE_CHANGED", "recalculated_minutes": 0}
 
 
 @pytest.mark.asyncio
@@ -665,3 +669,28 @@ async def test_calculate_day_opens_session_and_runs_sync(mocker):
     await daily_summary_service.calculate_day(1, date(2026, 5, 10), refresh_excess=True, allow_closed=False)
     assert fake_session.sync_session.info["skip_daily_summary_tracking"] is True
     calc_in_sess.assert_called_once_with("sync_db", 1, date(2026, 5, 10), True, False, False)
+
+
+@pytest.mark.parametrize(("status", "approved", "expected"), [
+    (AdjustmentStatus.APPROVED, None, 60),
+    (AdjustmentStatus.APPROVED, 0, 0),
+    (AdjustmentStatus.APPROVED, 25, 25),
+    (AdjustmentStatus.REJECTED, None, 0),
+    (AdjustmentStatus.REJECTED, 25, 0),
+])
+def test_invalidated_excess_audit_records_id_and_minutes(status, approved, expected):
+    adjustment = AdjustmentRequest(
+        id=42, user_id=7, target_date=date(2026, 5, 10), adjustment_type=AdjustmentType.DAILY_EXCESS,
+        status=status, amount_minutes=60, approved_amount_minutes=approved,
+    )
+    session = MagicMock(spec=Session)
+
+    DailySummaryService._audit_invalidated_excess(session, [adjustment], 90, "SCHEDULE_CHANGED")
+
+    audit = session.add.call_args.args[0]
+    assert (audit.action, audit.entity_id) == ("INVALIDATE_DAILY_EXCESS", 42)
+    assert audit.old_data == {
+        "user_id": 7, "target_date": "2026-05-10", "status": status.value,
+        "excess_minutes": 60, "authorized_excess_minutes": expected,
+    }
+    assert audit.new_data == {"reason": "SCHEDULE_CHANGED", "recalculated_minutes": 90}

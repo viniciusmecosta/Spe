@@ -292,7 +292,8 @@ import pytest
 @pytest.mark.asyncio
 async def test_get_logs(db_session_mock, mocker):
     mock_get_logs = mocker.patch("app.features.system.audit_service.async_audit_repository.get_logs")
-    mock_get_logs.return_value = ["log1", "log2"]
+    logs = [AuditLog(id=1, action="CREATE", entity="USER"), AuditLog(id=2, action="CREATE", entity="USER")]
+    mock_get_logs.return_value = logs
     start = date(2023, 1, 1)
     end = date(2023, 12, 31)
     result = await audit_service.get_logs(
@@ -304,7 +305,7 @@ async def test_get_logs(db_session_mock, mocker):
         skip=10,
         limit=50
     )
-    assert result == ["log1", "log2"]
+    assert result == logs
     mock_get_logs.assert_called_once_with(
         db_session_mock,
         action="CREATE",
@@ -405,3 +406,22 @@ def test_audit_excludes_nested_credentials_on_creation_and_legacy_response():
     expected = {'name': 'Dispositivo', 'nested': [{'job_id': 8}]}
     assert created.new_data == response.new_data == expected
     assert source['api_key_hash'] == 'synthetic'
+
+
+async def test_get_logs_adds_current_employee_name_to_invalidated_excess(db_session_mock, mocker):
+    def log(log_id, old_data):
+        return AuditLog(id=log_id, action="INVALIDATE_DAILY_EXCESS", entity="ADJUSTMENT_REQUESTS",
+                        entity_id=9, old_data=old_data, timestamp=datetime(2026, 9, 29, 10))
+
+    logs = [log(1, {"user_id": 7}), log(2, {"user_id": 8}), log(3, {"status": "APPROVED"})]
+    mocker.patch(
+        "app.features.system.audit_service.async_audit_repository.get_logs", return_value=logs
+    )
+    db_session_mock.execute = AsyncMock(return_value=[(7, "Colaborador Alfa")])
+
+    result = await audit_service.get_logs(db=db_session_mock)
+
+    assert [item.old_data for item in result] == [
+        {"user_id": 7, "target_user_name": "Colaborador Alfa"}, {"user_id": 8}, {"status": "APPROVED"},
+    ]
+    assert logs[0].old_data == {"user_id": 7}

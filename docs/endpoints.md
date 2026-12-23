@@ -189,7 +189,7 @@ Controller: [`app/features/system/system_router.py`](../app/features/system/syst
 
 | Método | Rota | Permissão | O que faz |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/audit/` | `MANAGER` | Lista os logs de auditoria por `action`, `start_date`, `end_date`, `order_by`, `skip` e `limit`, incluindo o campo `schedule_change_summary` nos eventos de expediente. |
+| `GET` | `/api/v1/audit/` | `MANAGER` | Lista os logs de auditoria por `action`, `start_date`, `end_date`, `order_by`, `skip` e `limit`, incluindo o campo `schedule_change_summary` nos eventos de expediente. Em `INVALIDATE_DAILY_EXCESS`, `old_data` traz `user_id`, `target_user_name` (nome atual), `target_date`, `status`, `excess_minutes` e `authorized_excess_minutes`; `new_data` traz `reason` e `recalculated_minutes`. |
 | `GET` | `/api/v1/routine-logs/` | `MAINTAINER` | Lista o histórico de execução das rotinas (`routine_type`, `status`, `start_date`, `end_date`). |
 | `GET` | `/api/v1/routine-logs/jobs/{job_id}` | `MAINTAINER` | Retorna o status e detalhes de execução de um job da fila `background_jobs`. |
 | `POST` | `/api/v1/routine-logs/jobs/{job_id}/retry` | `MAINTAINER` | Reagenda um job que falhou na fila `background_jobs`. |

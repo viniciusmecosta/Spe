@@ -169,38 +169,47 @@ class DailySummaryService:
         )).all())
         for adjustment in previous_excess:
             adjustment.deleted_at = datetime.now(UTC)
-            if adjustment.status in (AdjustmentStatus.APPROVED, AdjustmentStatus.REJECTED):
-                session.add(AuditLog(
-                    action="INVALIDATE_DAILY_EXCESS",
-                    entity="ADJUSTMENT_REQUESTS",
-                    entity_id=adjustment.id,
-                    old_data={
-                        "status": adjustment.status.value,
-                        "amount_hours": adjustment.amount_hours,
-                        "approved_amount_hours": adjustment.approved_amount_hours,
-                    },
-                    new_data={"reason": "SCHEDULE_CHANGED"},
-                ))
         session.flush()
         daily_excess_service.evaluate_user_day_sync(
             session, user_id, day, overwrite_reviewed=True
         )
         session.flush()
+        reviewed = [
+            adjustment for adjustment in previous_excess
+            if adjustment.status in (AdjustmentStatus.APPROVED, AdjustmentStatus.REJECTED)
+        ]
+        if reviewed:
+            recalculated_minutes = session.scalar(
+                select(AdjustmentRequest.amount_minutes).where(
+                    AdjustmentRequest.user_id == user_id,
+                    AdjustmentRequest.target_date == day,
+                    AdjustmentRequest.adjustment_type == AdjustmentType.DAILY_EXCESS,
+                    AdjustmentRequest.status == AdjustmentStatus.PENDING,
+                    AdjustmentRequest.deleted_at.is_(None),
+                )
+            ) or 0
+            self._audit_invalidated_excess(session, reviewed, recalculated_minutes, "SCHEDULE_CHANGED")
 
     @staticmethod
-    def _invalidate_reviewed_excess(session, reviewed, current_minutes: int) -> None:
+    def _audit_invalidated_excess(session, reviewed, recalculated_minutes: int, reason: str) -> None:
         for adjustment in reviewed:
-            adjustment.deleted_at = datetime.now(UTC)
+            approved = 0
+            if adjustment.status == AdjustmentStatus.APPROVED:
+                approved = adjustment.approved_amount_minutes
+                if approved is None:
+                    approved = adjustment.amount_minutes
             session.add(AuditLog(
                 action="INVALIDATE_DAILY_EXCESS",
                 entity="ADJUSTMENT_REQUESTS",
                 entity_id=adjustment.id,
                 old_data={
+                    "user_id": adjustment.user_id,
+                    "target_date": adjustment.target_date.isoformat(),
                     "status": adjustment.status.value,
-                    "amount_hours": adjustment.amount_hours,
-                    "approved_amount_hours": adjustment.approved_amount_hours,
+                    "excess_minutes": adjustment.amount_minutes,
+                    "authorized_excess_minutes": approved,
                 },
-                new_data={"recalculated_minutes": current_minutes},
+                new_data={"reason": reason, "recalculated_minutes": recalculated_minutes},
             ))
 
     @staticmethod
@@ -223,7 +232,11 @@ class DailySummaryService:
             and round((reviewed[0].amount_hours or 0) * 60) != current_minutes
         )
         if changed_reviewed_value:
-            self._invalidate_reviewed_excess(session, reviewed, current_minutes)
+            for adjustment in reviewed:
+                adjustment.deleted_at = datetime.now(UTC)
+            self._audit_invalidated_excess(
+                session, reviewed, current_minutes, "Excedente do dia recalculado"
+            )
             session.flush()
 
         existing_excess = [
