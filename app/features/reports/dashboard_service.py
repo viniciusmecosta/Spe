@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
@@ -9,9 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
+from app.features.adjustments.adjustment_models import AdjustmentRequest
 from app.features.adjustments.adjustment_repository import (
     async_adjustment_repository,
 )
+from app.features.holidays.holiday_repository import async_holiday_repository
 from app.features.reports.report_schemas import (
     Aniversariante,
     AnomalyItem,
@@ -148,6 +150,25 @@ class DashboardService:
             server_time_formatted=now.strftime("%d/%m/%Y %H:%M:%S")
         )
 
+    async def _team_reports(self, session: AsyncSession, users: list[User], month: int, year: int, current_user: User):
+        tz = ZoneInfo(settings.TIMEZONE)
+        start_date, end_date = report_service.get_month_range(month, year)
+        user_ids = [user.id for user in users]
+        records = await async_time_record_repository.get_by_users_and_range(
+            session, user_ids,
+            datetime.combine(start_date, time.min, tzinfo=tz), datetime.combine(end_date, time.max, tzinfo=tz),
+        )
+        adjustments = (await session.scalars(select(AdjustmentRequest).where(
+            AdjustmentRequest.user_id.in_(user_ids),
+            AdjustmentRequest.target_date >= start_date,
+            AdjustmentRequest.target_date <= end_date,
+            AdjustmentRequest.deleted_at.is_(None),
+        ))).all()
+        holidays = await async_holiday_repository.get_by_month(session, month, year)
+        return await report_service.get_team_reports(
+            session, users, month, year, current_user, records, adjustments, holidays
+        )
+
     async def get_team_worked_hours(self, db: Any | None = None, month: int | None = None, year: int | None = None,
                                     current_user: User | None = None) -> TeamHoursResponse:
         session = db if db is not None else self.db
@@ -167,8 +188,7 @@ class DashboardService:
         employees_data = []
         team_total_minutes = 0
 
-        for user in users:
-            report = await report_service.get_advanced_user_report(session, user.id, month_val, year_val, current_user)
+        for user, report in await self._team_reports(session, users, month_val, year_val, current_user):
             if report:
                 user_minutes = report.summary.total_accounted_minutes
                 team_total_minutes += user_minutes

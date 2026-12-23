@@ -64,9 +64,9 @@ async def test_generate_user_reports_list_includes_waiver_without_worked_minutes
         summary=SimpleNamespace(total_worked_minutes=1),
         daily_details=[SimpleNamespace(adjustment_id=None)],
     )
-    mock_report_service.get_advanced_user_report = AsyncMock(
-        side_effect=[waiver_report, empty_report, worked_report]
-    )
+    mock_report_service.get_team_reports = AsyncMock(return_value=[
+        (waiver_user, waiver_report), (empty_user, empty_report), (worked_user, worked_report),
+    ])
 
     reports = await excel_service._generate_user_reports_list(
         session=MagicMock(),
@@ -197,7 +197,8 @@ async def test_generate_excel_report(mock_exists, mock_company_repo, mock_report
     mock_day.date = datetime(2023, 5, 1)
     mock_day.day_name = 'Segunda'
     mock_report.daily_details = [mock_day]
-    mock_report_service.get_advanced_user_report = AsyncMock(return_value=mock_report)
+    mock_report_service.get_team_reports = AsyncMock(
+        side_effect=lambda session, users, *args: [(item, mock_report) for item in users])
     output = await excel_service.generate_excel_report(db_session_mock, 5, 2023, [1], mock_user)
     assert isinstance(output, BytesIO)
     mock_validate.assert_called_once_with(mock_user, 5, 2023)
@@ -235,7 +236,8 @@ async def test_generate_excel_report_no_logo(mock_company_repo, mock_report_serv
     mock_day.date = datetime(2023, 5, 1)
     mock_day.day_name = 'Segunda'
     mock_report.daily_details = [mock_day]
-    mock_report_service.get_advanced_user_report = AsyncMock(return_value=mock_report)
+    mock_report_service.get_team_reports = AsyncMock(
+        side_effect=lambda session, users, *args: [(item, mock_report) for item in users])
     output = await excel_service.generate_excel_report(db_session_mock, 5, 2023, [1])
     assert isinstance(output, BytesIO)
 
@@ -442,7 +444,8 @@ async def test_exhaustive_excel_structural_generation(mock_exists, mock_company_
                            unapproved_extra_time='00:00', punches=[], holiday_name=None, entries=[], exits=[],
                            detailed_punches=None, adjustment_id=None)
     mock_report.daily_details = [day1, day2, day3]
-    mock_report_service.get_advanced_user_report = AsyncMock(return_value=mock_report)
+    mock_report_service.get_team_reports = AsyncMock(
+        side_effect=lambda session, users, *args: [(item, mock_report) for item in users])
     output = await excel_service.generate_excel_report(db_session_mock, 10, 2023, [1])
     wb = openpyxl.load_workbook(output)
     assert 'Resumo' in wb.sheetnames, 'Aba Resumo deve existir'
@@ -660,7 +663,8 @@ async def test_generate_excel_report_with_records_and_adjustments(mock_report_se
         final_balance=0.0
     )
     mock_rep.daily_details = []
-    mock_report_service.get_advanced_user_report = AsyncMock(return_value=mock_rep)
+    mock_report_service.get_team_reports = AsyncMock(
+        side_effect=lambda session, users, *args: [(item, mock_rep) for item in users])
 
     res = await excel_service.generate_excel_report(db_session_mock, 10, 2023, [1])
     assert res is not None

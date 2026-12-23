@@ -1,6 +1,8 @@
 import locale
 import logging
 from calendar import monthrange
+from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -11,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.features.adjustments.adjustment_models import AdjustmentRequest
+from app.features.daily_summaries.daily_summary_models import DailySummary
 from app.features.daily_summaries.daily_summary_service import (
     daily_summary_service,
 )
@@ -70,11 +73,11 @@ class ReportService:
     async def _calculate_period(
             self, session: Any, user_id: int, start_date: date, end_date: date,
             records: list[TimeRecord], adjustments: list[AdjustmentRequest],
-            holidays: list, schedules: list,
+            holidays: list, schedules: list, summaries: dict[date, DailySummary] | None = None,
     ):
         return await daily_summary_service.build_period(
             session, user_id, start_date, end_date,
-            records, adjustments, holidays, schedules,
+            records, adjustments, holidays, schedules, summaries,
         )
 
     def apply_employee_filters(self, query, employee_ids: list[int] | None = None):
@@ -189,11 +192,14 @@ class ReportService:
                                  current_user: User | None = None,
                                  prefetched_records: list[TimeRecord] | None = None,
                                  prefetched_adjustments: list | None = None,
-                                 prefetched_holidays: list | None = None) -> AdvancedUserReportResponse | None:
+                                 prefetched_holidays: list | None = None,
+                                 prefetched_user: User | None = None,
+                                 prefetched_summaries: dict[date, DailySummary] | None = None,
+                                 ) -> AdvancedUserReportResponse | None:
         session = db if db is not None else self.db
         assert session is not None
         start_date, end_date = self._get_month_range(month, year)
-        user = await async_user_repository.get(session, user_id)
+        user = prefetched_user or await async_user_repository.get(session, user_id)
         if not user:
             return None
 
@@ -213,7 +219,7 @@ class ReportService:
 
         period_result = await self._calculate_period(
             session, user_id, start_date, end_date, all_records,
-            all_adjustments, holidays, user.historical_schedules,
+            all_adjustments, holidays, user.historical_schedules, prefetched_summaries,
         )
 
         total_worked_seconds = period_result.total_gross_worked_seconds
@@ -244,6 +250,30 @@ class ReportService:
         )
 
         return AdvancedUserReportResponse(summary=summary, daily_details=daily_details)
+
+    async def get_team_reports(
+            self, session: AsyncSession, users: list[User], month: int, year: int, current_user: User | None,
+            records: Sequence[TimeRecord], adjustments: Sequence[AdjustmentRequest], holidays: list,
+    ) -> list[tuple[User, AdvancedUserReportResponse | None]]:
+        """Relatórios individuais a partir de dados já carregados; users precisa trazer historical_schedules."""
+        start_date, end_date = self._get_month_range(month, year)
+        summaries = await daily_summary_service.load_team_rows(
+            session, [user.id for user in users], start_date, end_date
+        )
+        records_by_user = defaultdict(list)
+        for record in records:
+            records_by_user[record.user_id].append(record)
+        adjustments_by_user = defaultdict(list)
+        for adjustment in adjustments:
+            adjustments_by_user[adjustment.user_id].append(adjustment)
+        return [(user, await self.get_advanced_user_report(
+            session, user.id, month, year, current_user,
+            prefetched_records=records_by_user[user.id],
+            prefetched_adjustments=adjustments_by_user[user.id],
+            prefetched_holidays=holidays,
+            prefetched_user=user,
+            prefetched_summaries=summaries[user.id],
+        )) for user in users]
 
     def check_report_permission(self, current_user: User) -> None:
         is_manager = current_user.role in [UserRole.MANAGER, UserRole.MAINTAINER]

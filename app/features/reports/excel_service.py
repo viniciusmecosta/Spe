@@ -113,22 +113,10 @@ class ExcelService:
     async def _generate_user_reports_list(self, session: Any, users: list[User], month: int, year: int,
                                           current_user: User | None, all_records_batch: list,
                                           all_adjustments_batch: list, holidays_batch: list):
-        records_by_user = {}
-        for r in all_records_batch:
-            records_by_user.setdefault(r.user_id, []).append(r)
-
-        adjustments_by_user = {}
-        for a in all_adjustments_batch:
-            adjustments_by_user.setdefault(a.user_id, []).append(a)
-
         user_reports = []
-        for user in users:
-            report = await report_service.get_advanced_user_report(
-                session, user.id, month, year, current_user,
-                prefetched_records=records_by_user.get(user.id, []),
-                prefetched_adjustments=adjustments_by_user.get(user.id, []),
-                prefetched_holidays=holidays_batch
-            )
+        for user, report in await report_service.get_team_reports(
+            session, users, month, year, current_user, all_records_batch, all_adjustments_batch, holidays_batch
+        ):
             has_waiver = report and any(day.adjustment_id is not None for day in report.daily_details)
             if report and (report.summary.total_worked_minutes > 0 or has_waiver):
                 user_reports.append((user, report))

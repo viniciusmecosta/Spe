@@ -56,16 +56,23 @@ def from_legacy_period(day: date, result: PeriodTimeResult) -> DaySummaryValues:
 
 
 class DailySummaryService:
-    async def _load_period_rows(
-        self, session: Any, user_id: int, first: date, last: date
-    ) -> dict[date, DailySummary]:
+    async def load_team_rows(
+        self, session: Any, user_ids: list[int], first: date, last: date
+    ) -> dict[int, dict[date, DailySummary]]:
         statement = select(DailySummary).where(
-            DailySummary.user_id == user_id,
+            DailySummary.user_id.in_(user_ids),
             DailySummary.apuration_date >= first,
             DailySummary.apuration_date <= last,
         ).execution_options(populate_existing=True)
-        rows = (await session.scalars(statement)).all()
-        return {row.apuration_date: row for row in rows}
+        rows: dict[int, dict[date, DailySummary]] = {user_id: {} for user_id in user_ids}
+        for row in (await session.scalars(statement)).all():
+            rows[row.user_id][row.apuration_date] = row
+        return rows
+
+    async def _load_period_rows(
+        self, session: Any, user_id: int, first: date, last: date
+    ) -> dict[date, DailySummary]:
+        return (await self.load_team_rows(session, [user_id], first, last))[user_id]
 
     @staticmethod
     def _requires_saved_summary(day_records, day_adjustments) -> bool:
@@ -249,8 +256,10 @@ class DailySummaryService:
         self, session: Any, user_id: int, first: date, last: date,
         records: list[TimeRecord], adjustments: list[AdjustmentRequest],
         holidays: list, historical_schedules: list,
+        summaries: dict[date, DailySummary] | None = None,
     ) -> PeriodTimeResult:
-        summaries = await self._load_period_rows(session, user_id, first, last)
+        if summaries is None:
+            summaries = await self._load_period_rows(session, user_id, first, last)
 
         records_by_day: dict[date, list[TimeRecord]] = {}
         for record in records:
