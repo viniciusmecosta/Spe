@@ -3,21 +3,18 @@ from unittest.mock import MagicMock
 
 import pytest
 from app.features.time_records.time_record_models import TimeRecord
-from app.features.time_records.time_record_repository import (
-    AsyncTimeRecordRepository,
-    TimeRecordRepository,
-)
+from app.features.time_records.time_record_repository import AsyncTimeRecordRepository
 from app.features.time_records.time_record_schemas import TimeRecordUpdate
 from app.shared.enums import RecordType
 
 
-def test_time_record_repository(db_session, normal_user):
-    repo = TimeRecordRepository()
+async def test_time_record_repository(async_db_session, async_normal_user):
+    repo = AsyncTimeRecordRepository()
     now = datetime.now(timezone.utc)
 
-    r1 = repo.create(
-        db_session,
-        user_id=normal_user.id,
+    r1 = await repo.create(
+        async_db_session,
+        user_id=async_normal_user.id,
         record_type=RecordType.ENTRY,
         record_datetime=now,
         ip_address="127.0.0.1",
@@ -25,33 +22,33 @@ def test_time_record_repository(db_session, normal_user):
     )
     assert r1.id is not None
 
-    assert repo.get(db_session, r1.id).id == r1.id
-    assert repo.get_last_by_user(db_session, normal_user.id).id == r1.id
-    assert len(repo.get_all_by_user(db_session, normal_user.id)) >= 1
+    assert (await repo.get(async_db_session, r1.id)).id == r1.id
+    assert (await repo.get_last_by_user(async_db_session, async_normal_user.id)).id == r1.id
+    assert len((await repo.get_all_by_user(async_db_session, async_normal_user.id))) >= 1
 
-    by_range = repo.get_by_range(db_session, normal_user.id, now, now)
+    by_range = await repo.get_by_range(async_db_session, async_normal_user.id, now, now)
     assert len(by_range) >= 1
 
-    by_users_range = repo.get_by_users_and_range(db_session, [normal_user.id], now, now)
+    by_users_range = await repo.get_by_users_and_range(async_db_session, [async_normal_user.id], now, now)
     assert len(by_users_range) >= 1
 
-    assert repo.count_unique_users_in_range(db_session, now, now) >= 1
-    assert repo.count_records_in_range(db_session, now, now) >= 1
+    assert (await repo.count_unique_users_in_range(async_db_session, now, now)) >= 1
+    assert (await repo.count_records_in_range(async_db_session, now, now)) >= 1
 
-    updated = repo.update(db_session, db_obj=r1,
+    updated = await repo.update(async_db_session, db_obj=r1,
                           obj_in=TimeRecordUpdate(record_type=RecordType.EXIT, edit_justification="Test update"))
     assert updated.record_type == RecordType.EXIT
 
-    tl = repo.get_timeline(db_session, r1.id)
+    tl = await repo.get_timeline(async_db_session, r1.id)
     assert len(tl) >= 1
-    assert repo.get_timeline(db_session, 99999) == []
+    assert (await repo.get_timeline(async_db_session, 99999)) == []
 
-    r_obj = repo.create(db_session,
-                        obj_in={"user_id": normal_user.id, "record_type": RecordType.ENTRY, "record_datetime": now})
+    r_obj = await repo.create(async_db_session,
+                        obj_in={"user_id": async_normal_user.id, "record_type": RecordType.ENTRY, "record_datetime": now})
     assert r_obj.id is not None
 
-    repo.delete(db_session, r1.id, manager_id=normal_user.id)
-    assert repo.get(db_session, r1.id) is None
+    await repo.delete(async_db_session, r1.id, manager_id=async_normal_user.id)
+    assert (await repo.get(async_db_session, r1.id)) is None
 
 
 @pytest.mark.asyncio

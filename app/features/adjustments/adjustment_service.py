@@ -126,10 +126,7 @@ class AdjustmentService:
         return response
 
     async def _validate_period_open(self, session: AsyncSession, target_date: date) -> None:
-        if hasattr(payroll_service, "async_validate_period_open"):
-            await payroll_service.async_validate_period_open(session, target_date)
-        else:
-            payroll_service.validate_period_open(session, target_date)
+        await payroll_service.async_validate_period_open(session, target_date)
 
     async def list_adjustments(
             self, current_user: User, scope: Literal["mine", "team"] = "mine",

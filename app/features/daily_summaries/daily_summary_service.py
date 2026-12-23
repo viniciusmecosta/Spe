@@ -64,10 +64,7 @@ class DailySummaryService:
             DailySummary.apuration_date >= first,
             DailySummary.apuration_date <= last,
         ).execution_options(populate_existing=True)
-        if hasattr(session, "sync_session"):
-            rows = list((await session.scalars(statement)).all())
-        else:
-            rows = list(session.scalars(statement).all())
+        rows = (await session.scalars(statement)).all()
         return {row.apuration_date: row for row in rows}
 
     @staticmethod
@@ -441,7 +438,3 @@ class DailySummaryService:
 
 
 daily_summary_service = DailySummaryService()
-daily_summary_recalculation_service = daily_summary_service
-daily_summary_read_service = daily_summary_service
-DailySummaryReadService = DailySummaryService
-DailySummaryRecalculationService = DailySummaryService

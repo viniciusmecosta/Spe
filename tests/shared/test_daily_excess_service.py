@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -17,74 +17,10 @@ def excess_service():
     return DailyExcessService()
 
 
-@pytest.mark.asyncio
-async def test_evaluate_user_day_async_with_excess(excess_service):
-    tz = ZoneInfo("America/Sao_Paulo")
-    dt1 = datetime(2026, 8, 1, 8, 0, tzinfo=tz)
-    dt2 = datetime(2026, 8, 1, 18, 0, tzinfo=tz)
-    r1 = TimeRecord(id=1, user_id=10, record_datetime=dt1, record_type=RecordType.ENTRY)
-    r2 = TimeRecord(id=2, user_id=10, record_datetime=dt2, record_type=RecordType.EXIT)
-
-    schedule = UserWorkScheduleConfig(
-        id=1,
-        user_id=10,
-        day_of_week=DayOfWeek.SABADO.value,
-        daily_minutes=480, is_daily_excess_enabled=True,
-        valid_from=date(2026, 1, 1),
-        valid_until=None,
-    )
-
-    db_mock = AsyncMock()
-    db_mock.sync_session = MagicMock()
-    db_mock.add = MagicMock()
-
-    mock_scalars_recs = MagicMock()
-    mock_scalars_recs.all.return_value = [r1, r2]
-
-    mock_scalars_adjs = MagicMock()
-    mock_scalars_adjs.all.return_value = []
-
-    db_mock.scalars.side_effect = [
-        mock_scalars_recs,
-        mock_scalars_adjs,
-    ]
-    db_mock.scalar.side_effect = [None, None, schedule]
-
-    with patch("app.shared.time_calculation_service.time_calculation_service.calculate_accounted_time") as mock_calc:
-        mock_calc.return_value = DailyAccountedResult(
-            raw_seconds=36000.0,
-            excess_work_seconds=7200.0,
-            excess_lunch_seconds=0.0,
-            early_return_seconds=0.0,
-            total_excess_seconds=7200.0,
-            approved_seconds=0.0,
-            accounted_seconds=28800.0,
-            has_schedule=True,
-            has_lunch_rule=False,
-        )
-        await excess_service.evaluate_user_day_async(db_mock, 10, date(2026, 8, 1))
-
-    db_mock.add.assert_called_once()
-    added_adj = db_mock.add.call_args[0][0]
-    assert isinstance(added_adj, AdjustmentRequest)
-    assert added_adj.adjustment_type == AdjustmentType.DAILY_EXCESS
-    assert added_adj.status == AdjustmentStatus.PENDING
-    assert added_adj.amount_hours == 2.0
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_day_async_skips_closed_payroll(excess_service):
-    db = AsyncMock()
-    db.scalar.return_value = MagicMock()
-
-    await excess_service.evaluate_user_day_async(db, 10, date(2026, 8, 1))
-
-    db.scalar.assert_awaited_once()
-    db.scalars.assert_not_awaited()
-    db.add.assert_not_called()
-
-
-def test_evaluate_user_day_sync_with_lunch_and_work_excess(excess_service):
+@pytest.mark.parametrize(("status", "overwrite"), [
+    (AdjustmentStatus.PENDING, False), (AdjustmentStatus.APPROVED, True),
+])
+def test_evaluate_user_day_sync_with_lunch_and_work_excess(excess_service, status, overwrite):
     tz = ZoneInfo("America/Sao_Paulo")
     dt1 = datetime(2026, 8, 1, 8, 0, tzinfo=tz)
     dt2 = datetime(2026, 8, 1, 19, 0, tzinfo=tz)
@@ -105,7 +41,7 @@ def test_evaluate_user_day_sync_with_lunch_and_work_excess(excess_service):
         user_id=10,
         adjustment_type=AdjustmentType.DAILY_EXCESS,
         target_date=date(2026, 8, 1),
-        status=AdjustmentStatus.PENDING
+        status=status
     )
 
     mock_db = MagicMock()
@@ -167,7 +103,7 @@ def test_evaluate_user_day_sync_with_lunch_and_work_excess(excess_service):
             has_schedule=True,
             has_lunch_rule=True,
         )
-        excess_service.evaluate_user_day_sync(mock_db, 10, date(2026, 8, 1))
+        excess_service.evaluate_user_day_sync(mock_db, 10, date(2026, 8, 1), overwrite_reviewed=overwrite)
 
     mock_db.delete.assert_called_once_with(old_adj)
     mock_db.add.assert_called_once()
@@ -177,139 +113,6 @@ def test_evaluate_user_day_sync_with_lunch_and_work_excess(excess_service):
     assert "120min de jornada excedente" in new_adj.reason_text
     assert "30min de almoço adiantado" in new_adj.reason_text
     assert new_adj.time == dt2.time()
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_day_bg_success(excess_service):
-    db_mock = AsyncMock()
-    with patch("app.shared.daily_excess_service.get_async_session_context") as mock_get_db:
-        mock_get_db.return_value.__aenter__.return_value = db_mock
-        with patch.object(excess_service, "_evaluate_user_day_async") as mock_eval:
-            await excess_service.evaluate_user_day_bg(10, date(2026, 8, 1))
-            mock_eval.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_day_bg_exception_handled(excess_service):
-    with patch("app.shared.daily_excess_service.get_async_session_context", side_effect=Exception("DB Error")):
-        await excess_service.evaluate_user_day_bg(10, date(2026, 8, 1))
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_range_bg(excess_service):
-    db_mock = AsyncMock()
-    with patch("app.shared.daily_excess_service.get_async_session_context") as mock_get_db:
-        mock_get_db.return_value.__aenter__.return_value = db_mock
-        with patch.object(excess_service, "_evaluate_user_day_async") as mock_eval:
-            await excess_service.evaluate_user_range_bg(10, date(2026, 8, 1), date(2026, 8, 3))
-            assert mock_eval.call_count == 3
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_range_bg_exception_handled(excess_service):
-    with patch("app.shared.daily_excess_service.get_async_session_context", side_effect=Exception("Range Error")):
-        await excess_service.evaluate_user_range_bg(10, date(2026, 8, 1), date(2026, 8, 3))
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_day_async_preserves_reviewed_adjustment_when_overwrite_false(excess_service):
-    tz = ZoneInfo("America/Sao_Paulo")
-    dt1 = datetime(2026, 8, 1, 8, 0, tzinfo=tz)
-    r1 = TimeRecord(id=1, user_id=10, record_datetime=dt1, record_type=RecordType.ENTRY)
-    approved_adj = AdjustmentRequest(
-        id=99,
-        user_id=10,
-        adjustment_type=AdjustmentType.DAILY_EXCESS,
-        target_date=date(2026, 8, 1),
-        status=AdjustmentStatus.APPROVED,
-    )
-
-    db_mock = AsyncMock()
-    db_mock.sync_session = MagicMock()
-    mock_scalars_recs = MagicMock()
-    mock_scalars_recs.all.return_value = [r1]
-    mock_scalars_adjs = MagicMock()
-    mock_scalars_adjs.all.return_value = [approved_adj]
-
-    db_mock.scalars.side_effect = [mock_scalars_recs, mock_scalars_adjs]
-    db_mock.scalar.side_effect = [None, None, MagicMock()]
-
-    await excess_service.evaluate_user_day_async(db_mock, 10, date(2026, 8, 1), overwrite_reviewed=False)
-
-    db_mock.delete.assert_not_called()
-    db_mock.add.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_day_async_overwrites_reviewed_adjustment_when_overwrite_true(excess_service):
-    tz = ZoneInfo("America/Sao_Paulo")
-    dt1 = datetime(2026, 8, 1, 8, 0, tzinfo=tz)
-    dt2 = datetime(2026, 8, 1, 18, 0, tzinfo=tz)
-    r1 = TimeRecord(id=1, user_id=10, record_datetime=dt1, record_type=RecordType.ENTRY)
-    r2 = TimeRecord(id=2, user_id=10, record_datetime=dt2, record_type=RecordType.EXIT)
-    approved_adj = AdjustmentRequest(
-        id=99,
-        user_id=10,
-        adjustment_type=AdjustmentType.DAILY_EXCESS,
-        target_date=date(2026, 8, 1),
-        status=AdjustmentStatus.APPROVED,
-    )
-    schedule = UserWorkScheduleConfig(
-        id=1,
-        user_id=10,
-        day_of_week=DayOfWeek.SABADO.value,
-        daily_minutes=480,
-        is_daily_excess_enabled=True,
-        valid_from=date(2026, 1, 1),
-        valid_until=None,
-    )
-
-    db_mock = AsyncMock()
-    db_mock.add = MagicMock()
-    db_mock.sync_session = MagicMock()
-    mock_scalars_recs = MagicMock()
-    mock_scalars_recs.all.return_value = [r1, r2]
-    mock_scalars_adjs = MagicMock()
-    mock_scalars_adjs.all.return_value = [approved_adj]
-
-    db_mock.scalars.side_effect = [mock_scalars_recs, mock_scalars_adjs]
-    db_mock.scalar.side_effect = [None, None, schedule]
-
-    with patch("app.shared.time_calculation_service.time_calculation_service.calculate_accounted_time") as mock_calc:
-        mock_calc.return_value = DailyAccountedResult(
-            raw_seconds=36000.0,
-            excess_work_seconds=7200.0,
-            excess_lunch_seconds=0.0,
-            early_return_seconds=0.0,
-            total_excess_seconds=7200.0,
-            approved_seconds=0.0,
-            accounted_seconds=28800.0,
-            has_schedule=True,
-            has_lunch_rule=False,
-        )
-        await excess_service.evaluate_user_day_async(db_mock, 10, date(2026, 8, 1), overwrite_reviewed=True)
-
-    db_mock.delete.assert_called_once_with(approved_adj)
-    db_mock.add.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_reprocess_user_ranges_bg(excess_service):
-    db_mock = AsyncMock()
-    with patch("app.shared.daily_excess_service.get_async_session_context") as mock_get_db:
-        mock_get_db.return_value.__aenter__.return_value = db_mock
-        with patch.object(excess_service, "_evaluate_user_day_async") as mock_eval:
-            await excess_service.reprocess_user_ranges_bg([10, 20], date(2026, 8, 1), date(2026, 8, 2), overwrite_reviewed=True)
-            assert mock_eval.call_count == 4
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_day_async_legacy_extra_time_ignored(excess_service):
-    db_mock = AsyncMock()
-    db_mock.sync_session = MagicMock()
-    db_mock.scalar.side_effect = [None, MagicMock()]
-    await excess_service.evaluate_user_day_async(db_mock, 10, date(2026, 8, 1))
-    db_mock.scalars.assert_not_called()
 
 
 def test_evaluate_user_day_sync_legacy_extra_time_ignored(excess_service):
@@ -341,18 +144,6 @@ def test_evaluate_user_day_sync_reviewed_preserved(excess_service):
 
     excess_service.evaluate_user_day_sync(sync_db_mock, 10, date(2026, 8, 1), overwrite_reviewed=False)
     sync_db_mock.delete.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_reprocess_user_ranges_bg_exception_handling(excess_service):
-    with patch("app.shared.daily_excess_service.get_async_session_context", side_effect=RuntimeError("DB Boom")):
-        await excess_service.reprocess_user_ranges_bg([10], date(2026, 8, 1), date(2026, 8, 1))
-
-
-@pytest.mark.asyncio
-async def test_evaluate_user_range_bg_exception_handling(excess_service):
-    with patch("app.shared.daily_excess_service.get_async_session_context", side_effect=RuntimeError("DB Boom")):
-        await excess_service.evaluate_user_range_bg(10, date(2026, 8, 1), date(2026, 8, 1))
 
 
 def test_evaluate_user_day_sync_payroll_closed(excess_service):

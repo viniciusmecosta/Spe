@@ -184,7 +184,7 @@ def test_build_daily_records_table():
 
 @pytest.mark.asyncio
 async def test_generate_user_timesheet_pdf_not_found(db_session_mock, mocker):
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=None)
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=None)
     with pytest.raises(TimesheetUserNotFoundError) as excinfo:
         await timesheet_service.generate_user_timesheet_pdf(db_session_mock, 1, 10, 2023)
     assert excinfo.value.status_code == 404
@@ -205,13 +205,11 @@ async def test_generate_user_timesheet_pdf_success(db_session_mock, mocker):
     mock_company.address = 'Test Addr'
     mock_company.phone = '11987654321'
     mock_company.logo_path = None
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range',
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range',
                  return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}
     daily_hol = {}
@@ -247,8 +245,6 @@ async def test_generate_user_timesheet_pdf_success(db_session_mock, mocker):
 
 @pytest.mark.asyncio
 async def test_generate_all_timesheets_pdf_zip_not_found(db_session_mock, mocker):
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.join.return_value.filter.return_value.distinct.return_value.filter.return_value.all.return_value = []
     with pytest.raises(NoTimesheetRecordsFoundError) as excinfo:
         await timesheet_service.generate_all_timesheets_pdf_zip(db_session_mock, 10, 2023, [1])
     assert excinfo.value.status_code == 404
@@ -259,10 +255,7 @@ async def test_generate_all_timesheets_pdf_zip_success(db_session_mock, mocker):
     mock_user = MagicMock(spec=User)
     mock_user.id = 1
     mock_user.name = 'Test User A'
-    db_session_mock.query.return_value = MagicMock()
-    query_mock = db_session_mock.query.return_value.join.return_value.filter.return_value.distinct.return_value
-    query_mock.all.return_value = [mock_user]
-    query_mock.filter.return_value.all.return_value = [mock_user]
+    db_session_mock.rows = [mock_user]
     mock_pdf = mocker.patch.object(timesheet_service, 'generate_user_timesheet_pdf',
                             new_callable=AsyncMock)
     mock_pdf.return_value = io.BytesIO(b'dummy pdf content')
@@ -276,10 +269,7 @@ async def test_generate_all_timesheets_pdf_zip_total_failure_is_unavailable(db_s
     mock_user = MagicMock(spec=User)
     mock_user.id = 1
     mock_user.name = 'Test User A'
-    db_session_mock.query.return_value = MagicMock()
-    query_mock = db_session_mock.query.return_value.join.return_value.filter.return_value.distinct.return_value
-    query_mock.all.return_value = [mock_user]
-    query_mock.filter.return_value.all.return_value = [mock_user]
+    db_session_mock.rows = [mock_user]
     mock_pdf = mocker.patch.object(timesheet_service, 'generate_user_timesheet_pdf',
                             new_callable=AsyncMock)
     from app.features.timesheets.timesheet_exceptions import TimesheetExportFailedError
@@ -317,15 +307,13 @@ async def test_generate_user_timesheet_pdf_with_logo_success(db_session_mock, mo
     mock_company.address = 'Test Addr'
     mock_company.phone = '11987654321'
     mock_company.logo_path = 'logo.png'
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range',
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range',
                  return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
     mocker.patch('os.path.exists', return_value=True)
     mocker.patch('app.features.timesheets.timesheet_pdf_builder.Image', side_effect=DummyLogo)
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}
     daily_hol = {}
@@ -374,14 +362,12 @@ async def test_generate_user_timesheet_pdf_with_logo_not_found(db_session_mock, 
     mock_company.address = 'Test Addr'
     mock_company.phone = '11987654321'
     mock_company.logo_path = 'logo.png'
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range',
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range',
                  return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
     mocker.patch('os.path.exists', return_value=False)
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}
     daily_hol = {}
@@ -430,15 +416,13 @@ async def test_generate_user_timesheet_pdf_with_logo_os_error(db_session_mock, m
     mock_company.address = 'Test Addr'
     mock_company.phone = '11987654321'
     mock_company.logo_path = 'logo.png'
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range',
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range',
                  return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
     mocker.patch('os.path.exists', return_value=True)
     mocker.patch('app.features.timesheets.timesheet_pdf_builder.Image', side_effect=OSError('File not found'))
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}
     daily_hol = {}
@@ -490,13 +474,11 @@ async def test_exhaustive_pdf_structural_generation(db_session_mock, mocker):
     mock_company.address = 'Av Paulista 1000'
     mock_company.phone = '11987654321'
     mock_company.logo_path = None
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range',
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range',
                  return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}
     daily_hol = {}
@@ -683,13 +665,11 @@ async def test_generate_user_timesheet_pdf_with_schedules(db_session_mock, mocke
     mock_company.phone = '11987654321'
     mock_company.logo_path = None
 
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range',
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range',
                  return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
 
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}
@@ -859,12 +839,10 @@ async def test_timesheet_summary_table_content(mocker, db_session_mock):
     mock_company.phone = "12345678"
     mock_company.logo_path = None
 
-    mocker.patch('app.features.users.user_repository.user_repository.get', return_value=mock_user)
-    mocker.patch('app.features.companies.company_repository.company_repository.get_current', return_value=mock_company)
-    mocker.patch('app.features.time_records.time_record_repository.time_record_repository.get_by_range', return_value=[])
-    mocker.patch('app.features.holidays.holiday_repository.holiday_repository.get_by_month', return_value=[])
-    db_session_mock.query.return_value = MagicMock()
-    db_session_mock.query.return_value.filter.return_value.all.return_value = []
+    mocker.patch('app.features.users.user_repository.async_user_repository.get', return_value=mock_user)
+    mocker.patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=mock_company)
+    mocker.patch('app.features.time_records.time_record_repository.async_time_record_repository.get_by_range', return_value=[])
+    mocker.patch('app.features.holidays.holiday_repository.async_holiday_repository.get_by_month', return_value=[])
 
     mock_calc = mocker.patch('app.features.timesheets.timesheet_service.daily_summary_service.build_period')
     daily_res = {}

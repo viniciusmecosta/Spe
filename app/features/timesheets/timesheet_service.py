@@ -16,17 +16,14 @@ from app.core.exceptions import DomainException
 from app.features.adjustments.adjustment_models import AdjustmentRequest
 from app.features.companies.company_repository import (
     async_company_repository,
-    company_repository,
 )
 from app.features.daily_summaries.daily_summary_service import daily_summary_service
 from app.features.holidays.holiday_repository import (
     async_holiday_repository,
-    holiday_repository,
 )
 from app.features.time_records.time_record_models import TimeRecord
 from app.features.time_records.time_record_repository import (
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.timesheets.timesheet_exceptions import (
     FutureTimesheetNotAllowedError,
@@ -38,7 +35,6 @@ from app.features.timesheets.timesheet_pdf_builder import TimesheetPdfBuilder
 from app.features.users.user_models import User
 from app.features.users.user_repository import (
     async_user_repository,
-    user_repository,
 )
 from app.shared import deps
 from app.shared.enums import UserRole
@@ -71,40 +67,24 @@ class TimesheetService:
         if year > now.year or (year == now.year and month > now.month):
             raise FutureTimesheetNotAllowedError()
 
-
     async def _fetch_user(self, session, user_id: int):
-        if hasattr(session, "sync_session"):
-            return await async_user_repository.get(session, user_id)
-        return user_repository.get(session, user_id)
+        return await async_user_repository.get(session, user_id)
 
     async def _fetch_period_data(
         self, session, user_id: int, start_dt, end_dt, start_date, end_date, month: int, year: int
     ):
-        if hasattr(session, "sync_session"):
-            records = await async_time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
-            holidays = await async_holiday_repository.get_by_month(session, month, year)
-            adj_stmt = select(AdjustmentRequest).where(
-                AdjustmentRequest.user_id == user_id,
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None),
-            )
-            adj_res = await session.scalars(adj_stmt)
-            all_adjustments = list(adj_res.all())
-            company = await async_company_repository.get_current(session)
-            return records, holidays, all_adjustments, company
-
-        records = time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
-        holidays = holiday_repository.get_by_month(session, month, year)
-        all_adjustments = session.query(AdjustmentRequest).filter(
+        records = await async_time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
+        holidays = await async_holiday_repository.get_by_month(session, month, year)
+        adj_stmt = select(AdjustmentRequest).where(
             AdjustmentRequest.user_id == user_id,
             AdjustmentRequest.target_date >= start_date,
             AdjustmentRequest.target_date <= end_date,
             AdjustmentRequest.deleted_at.is_(None),
-        ).all()
-        company = company_repository.get_current(session)
+        )
+        adj_res = await session.scalars(adj_stmt)
+        all_adjustments = list(adj_res.all())
+        company = await async_company_repository.get_current(session)
         return records, holidays, all_adjustments, company
-
 
     async def generate_user_timesheet_pdf(
         self, db: Any | None = None, user_id: int = 0, month: int = 0, year: int = 0
@@ -158,34 +138,22 @@ class TimesheetService:
         start_dt = datetime.combine(start_date, datetime.min.time(), tzinfo=tz)
         end_dt = datetime.combine(end_date, datetime.max.time(), tzinfo=tz)
 
-        if hasattr(session, "sync_session"):
-            stmt = (
-                select(User)
-                .join(TimeRecord, User.id == TimeRecord.user_id)
-                .where(
-                    User.role == UserRole.EMPLOYEE,
-                    User.is_exempt_from_rules.is_(False),
-                    TimeRecord.record_datetime >= start_dt,
-                    TimeRecord.record_datetime <= end_dt,
-                    TimeRecord.is_ignored.is_(False),
-                )
-                .distinct()
-            )
-            if employee_ids:
-                stmt = stmt.where(User.id.in_(employee_ids))
-            res = await session.scalars(stmt)
-            users = list(res.all())
-        else:
-            query = session.query(User).join(TimeRecord, User.id == TimeRecord.user_id).filter(
+        stmt = (
+            select(User)
+            .join(TimeRecord, User.id == TimeRecord.user_id)
+            .where(
                 User.role == UserRole.EMPLOYEE,
                 User.is_exempt_from_rules.is_(False),
                 TimeRecord.record_datetime >= start_dt,
                 TimeRecord.record_datetime <= end_dt,
-                TimeRecord.is_ignored == False
-            ).distinct()
-            if employee_ids:
-                query = query.filter(User.id.in_(employee_ids))
-            users = query.all()
+                TimeRecord.is_ignored.is_(False),
+            )
+            .distinct()
+        )
+        if employee_ids:
+            stmt = stmt.where(User.id.in_(employee_ids))
+        res = await session.scalars(stmt)
+        users = list(res.all())
 
         if not users:
             raise NoTimesheetRecordsFoundError()

@@ -30,7 +30,6 @@ def mock_device() -> DeviceCredential:
 @pytest.fixture
 def client(mock_device: DeviceCredential, db_session_mock: MagicMock) -> TestClient:
     app.dependency_overrides[deps.verify_device_api_key] = lambda: mock_device
-    app.dependency_overrides[deps.get_db] = lambda: db_session_mock
     client = TestClient(app)
     yield client
     app.dependency_overrides.clear()

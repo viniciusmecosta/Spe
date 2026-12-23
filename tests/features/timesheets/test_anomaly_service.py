@@ -200,23 +200,8 @@ def test_process_user_anomalies_fails_when_an_active_day_has_no_summary():
 
 
 @pytest.mark.asyncio
-async def test_fetch_summaries_supports_sync_session():
-    current = date(2026, 10, 5)
-    row = SimpleNamespace(user_id=1, apuration_date=current)
-    scalars = type("ScalarResult", (), {"all": lambda self: [row]})()
-    session = MagicMock(spec=Session)
-    session.scalars.return_value = scalars
-
-    result = await anomaly_service._fetch_summaries(
-        session, [1], current, current
-    )
-
-    assert result == {(1, current): row}
-
-
-@pytest.mark.asyncio
-@patch("app.features.timesheets.anomaly_service.user_repository")
-@patch("app.features.timesheets.anomaly_service.time_record_repository")
+@patch("app.features.timesheets.anomaly_service.async_user_repository", new_callable=AsyncMock)
+@patch("app.features.timesheets.anomaly_service.async_time_record_repository", new_callable=AsyncMock)
 async def test_get_anomalies_with_user(mock_tr_repo, mock_user_repo, db_session_mock):
     mock_user_repo.get.return_value = MockUser(1)
     mock_tr_repo.get_by_users_and_range.return_value = [
@@ -225,7 +210,7 @@ async def test_get_anomalies_with_user(mock_tr_repo, mock_user_repo, db_session_
     ]
     adj = MockAdjustmentRequest(1, date(2023, 1, 1), AdjustmentType.EXTRA_TIME, AdjustmentStatus.PENDING, 2.5,
                                 datetime(2023, 1, 1, 18, 0).time())
-    db_session_mock.query.return_value.items = [adj]
+    db_session_mock.rows = [adj]
 
     with patch.object(
         anomaly_service,
@@ -244,8 +229,8 @@ async def test_get_anomalies_with_user(mock_tr_repo, mock_user_repo, db_session_
 
 
 @pytest.mark.asyncio
-@patch("app.features.timesheets.anomaly_service.user_repository")
-@patch("app.features.timesheets.anomaly_service.time_record_repository")
+@patch("app.features.timesheets.anomaly_service.async_user_repository", new_callable=AsyncMock)
+@patch("app.features.timesheets.anomaly_service.async_time_record_repository", new_callable=AsyncMock)
 async def test_get_anomalies_no_target_users(mock_tr_repo, mock_user_repo, db_session_mock):
     mock_user_repo.get_active_employees.return_value = []
 
@@ -306,8 +291,8 @@ def test_create_unapproved_adjustment_anomaly_daily_excess():
 
 
 @pytest.mark.asyncio
-@patch("app.features.timesheets.anomaly_service.async_user_repository")
-@patch("app.features.timesheets.anomaly_service.async_time_record_repository")
+@patch("app.features.timesheets.anomaly_service.async_user_repository", new_callable=AsyncMock)
+@patch("app.features.timesheets.anomaly_service.async_time_record_repository", new_callable=AsyncMock)
 async def test_get_anomalies_async_session(mock_tr_repo, mock_user_repo):
     from unittest.mock import AsyncMock, MagicMock
     async_sess = AsyncMock()

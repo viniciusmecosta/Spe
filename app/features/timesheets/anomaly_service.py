@@ -13,13 +13,11 @@ from app.features.daily_summaries.daily_summary_exceptions import (
 from app.features.daily_summaries.daily_summary_models import DailySummary
 from app.features.time_records.time_record_repository import (
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.timesheets.timesheet_exceptions import InvalidMonthOrYearError
 from app.features.timesheets.timesheet_schemas import AnomalyResponse
 from app.features.users.user_repository import (
     async_user_repository,
-    user_repository,
 )
 from app.shared import deps
 from app.shared.enums import (
@@ -242,39 +240,23 @@ class AnomalyService:
         return all_anomalies
 
     async def _fetch_anomaly_users(self, session, user_id: int | None):
-        if hasattr(session, "sync_session"):
-            if user_id:
-                user = await async_user_repository.get(session, user_id)
-                return [user] if user and user.is_active and user.role == UserRole.EMPLOYEE else []
-            return await async_user_repository.get_active_employees(session)
         if user_id:
-            user = user_repository.get(session, user_id)
+            user = await async_user_repository.get(session, user_id)
             return [user] if user and user.is_active and user.role == UserRole.EMPLOYEE else []
-        return user_repository.get_active_employees(session)
+        return await async_user_repository.get_active_employees(session)
 
     async def _fetch_anomaly_records_and_adjs(self, session, target_user_ids, dt_start, dt_end, start_date, end_date):
-        if hasattr(session, "sync_session"):
-            records_flat = await async_time_record_repository.get_by_users_and_range(session, target_user_ids, dt_start, dt_end)
-            adj_stmt = select(AdjustmentRequest).where(
-                AdjustmentRequest.user_id.in_(target_user_ids),
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.adjustment_type.in_([AdjustmentType.EXTRA_TIME, AdjustmentType.DAILY_EXCESS]),
-                AdjustmentRequest.status.in_([AdjustmentStatus.PENDING, AdjustmentStatus.REJECTED]),
-                AdjustmentRequest.deleted_at.is_(None),
-            )
-            adj_res = await session.scalars(adj_stmt)
-            return records_flat, list(adj_res.all())
-        records_flat = time_record_repository.get_by_users_and_range(session, target_user_ids, dt_start, dt_end)
-        extra_time_adjustments = session.query(AdjustmentRequest).filter(
+        records_flat = await async_time_record_repository.get_by_users_and_range(session, target_user_ids, dt_start, dt_end)
+        adj_stmt = select(AdjustmentRequest).where(
             AdjustmentRequest.user_id.in_(target_user_ids),
             AdjustmentRequest.target_date >= start_date,
             AdjustmentRequest.target_date <= end_date,
             AdjustmentRequest.adjustment_type.in_([AdjustmentType.EXTRA_TIME, AdjustmentType.DAILY_EXCESS]),
             AdjustmentRequest.status.in_([AdjustmentStatus.PENDING, AdjustmentStatus.REJECTED]),
-            AdjustmentRequest.deleted_at.is_(None)
-        ).all()
-        return records_flat, extra_time_adjustments
+            AdjustmentRequest.deleted_at.is_(None),
+        )
+        adj_res = await session.scalars(adj_stmt)
+        return records_flat, list(adj_res.all())
 
     async def _fetch_summaries(
         self, session, user_ids: list[int], start_date: date, end_date: date
@@ -284,10 +266,7 @@ class AnomalyService:
             DailySummary.apuration_date >= start_date,
             DailySummary.apuration_date <= end_date,
         )
-        if hasattr(session, "sync_session"):
-            rows = (await session.scalars(statement)).all()
-        else:
-            rows = session.scalars(statement).all()
+        rows = (await session.scalars(statement)).all()
         return {(row.user_id, row.apuration_date): row for row in rows}
 
     async def get_anomalies(self, db: Any | None = None, start_date: date | None = None, end_date: date | None = None,

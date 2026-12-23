@@ -6,11 +6,10 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends
 from sqlalchemy import extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.features.adjustments.adjustment_repository import (
-    adjustment_repository,
     async_adjustment_repository,
 )
 from app.features.reports.report_schemas import (
@@ -26,7 +25,6 @@ from app.features.reports.report_schemas import (
 from app.features.reports.report_service import report_service
 from app.features.time_records.time_record_repository import (
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.timesheets.anomaly_service import anomaly_service
 from app.features.users.user_models import User
@@ -59,23 +57,14 @@ class DashboardService:
         today_start = datetime.combine(today, datetime.min.time(), tzinfo=tz)
         today_end = datetime.combine(today, datetime.max.time(), tzinfo=tz)
 
-        if hasattr(session, "sync_session"):
-            stmt = select(func.count(User.id)).where(
-                User.is_active.is_(True),
-                User.role == UserRole.EMPLOYEE,
-                User.is_exempt_from_rules.is_(False),
-            )
-            active_users = (await session.scalar(stmt)) or 0
-            pending = await async_adjustment_repository.count_pending(session)
-            present = await async_time_record_repository.count_unique_users_in_range(session, today_start, today_end)
-        else:
-            active_users = session.query(User).filter(
-                User.is_active.is_(True),
-                User.role == UserRole.EMPLOYEE,
-                User.is_exempt_from_rules.is_(False)
-            ).count()
-            pending = adjustment_repository.count_pending(session)
-            present = time_record_repository.count_unique_users_in_range(session, today_start, today_end)
+        stmt = select(func.count(User.id)).where(
+            User.is_active.is_(True),
+            User.role == UserRole.EMPLOYEE,
+            User.is_exempt_from_rules.is_(False),
+        )
+        active_users = (await session.scalar(stmt)) or 0
+        pending = await async_adjustment_repository.count_pending(session)
+        present = await async_time_record_repository.count_unique_users_in_range(session, today_start, today_end)
 
         return DashboardMetricsResponse(
             total_active_employees=active_users,
@@ -87,14 +76,9 @@ class DashboardService:
     async def _fetch_today_punch_state(
         self, session: Any, user_id: int, start_dt_today: datetime, end_dt_today: datetime
     ) -> tuple[list[TodayPunch], str]:
-        if hasattr(session, "sync_session"):
-            today_records = await async_time_record_repository.get_by_range(
-                session, user_id, start_dt_today, end_dt_today
-            )
-        else:
-            today_records = time_record_repository.get_by_range(
-                session, user_id, start_dt_today, end_dt_today
-            )
+        today_records = await async_time_record_repository.get_by_range(
+            session, user_id, start_dt_today, end_dt_today
+        )
         today_records.sort(key=lambda x: x.record_datetime)
 
         today_punches = [
@@ -137,18 +121,12 @@ class DashboardService:
                 description=a.description
             ))
 
-        if hasattr(session, "sync_session"):
-            stmt = select(User).where(
-                User.is_active == True,
-                extract('month', User.data_nascimento) == now.month
-            )
-            res = await session.scalars(stmt)
-            aniversariantes_query = list(res.all())
-        else:
-            aniversariantes_query = session.query(User).filter(
-                User.is_active == True,
-                extract('month', User.data_nascimento) == now.month
-            ).all()
+        stmt = select(User).where(
+            User.is_active == True,
+            extract('month', User.data_nascimento) == now.month
+        )
+        res = await session.scalars(stmt)
+        aniversariantes_query = list(res.all())
 
         aniversariantes_do_mes = []
         for a in aniversariantes_query:
@@ -179,19 +157,12 @@ class DashboardService:
         now = datetime.now()
         month_val = month if month else now.month
         year_val = year if year else now.year
-        if hasattr(session, "sync_session"):
-            stmt = select(User).options(selectinload(User.historical_schedules)).where(
-                User.role == UserRole.EMPLOYEE,
-                User.is_exempt_from_rules.is_(False)
-            )
-            res = await session.scalars(stmt)
-            users = list(res.all())
-        else:
-            query = session.query(User).options(joinedload(User.historical_schedules)).filter(
-                User.role == UserRole.EMPLOYEE,
-                User.is_exempt_from_rules.is_(False)
-            )
-            users = query.all()
+        stmt = select(User).options(selectinload(User.historical_schedules)).where(
+            User.role == UserRole.EMPLOYEE,
+            User.is_exempt_from_rules.is_(False)
+        )
+        res = await session.scalars(stmt)
+        users = list(res.all())
 
         employees_data = []
         team_total_minutes = 0
@@ -238,14 +209,10 @@ class DashboardService:
         total_system_anomalies = len(all_anomalies)
 
         six_months_ago = today_date - timedelta(days=180)
-        if hasattr(session, "sync_session"):
-            total_pending_adjustments = await async_adjustment_repository.count_pending(session,
-                                                                                        from_date=six_months_ago)
-            today_total_punches = await async_time_record_repository.count_records_in_range(session, start_dt_today,
-                                                                                            end_dt_today)
-        else:
-            total_pending_adjustments = adjustment_repository.count_pending(session, from_date=six_months_ago)
-            today_total_punches = time_record_repository.count_records_in_range(session, start_dt_today, end_dt_today)
+        total_pending_adjustments = await async_adjustment_repository.count_pending(session,
+                                                                                    from_date=six_months_ago)
+        today_total_punches = await async_time_record_repository.count_records_in_range(session, start_dt_today,
+                                                                                        end_dt_today)
 
         team_hours = await self.get_team_worked_hours(session, now.month, now.year, current_user)
 

@@ -1,54 +1,47 @@
 from unittest.mock import MagicMock
 
 import pytest
-from app.features.devices.device_repository import (
-    AsyncBiometricRepository,
-    AsyncDeviceCredentialRepository,
-    AsyncFirmwareRepository,
-    BiometricRepository,
-    DeviceCredentialRepository,
-    FirmwareRepository,
-)
+from app.features.devices.device_repository import AsyncBiometricRepository, AsyncDeviceCredentialRepository, AsyncFirmwareRepository
 from app.features.devices.device_schemas import DeviceCredentialCreate, DeviceCredentialUpdate
 from app.shared.enums import DeviceKeyType
 
 
-def test_device_credential_repository(db_session):
-    repo = DeviceCredentialRepository()
+async def test_device_credential_repository(async_db_session):
+    repo = AsyncDeviceCredentialRepository()
 
-    created = repo.create(
-        db_session,
+    created = await repo.create(
+        async_db_session,
         obj_in=DeviceCredentialCreate(name="DevRepo Key", key_type=DeviceKeyType.DEVICE, api_key="secretkey123",
                                       is_active=True)
     )
     assert created.id is not None
 
-    assert repo.get(db_session, created.id) is not None
-    assert len(repo.get_all(db_session)) >= 1
+    assert (await repo.get(async_db_session, created.id)) is not None
+    assert len((await repo.get_all(async_db_session))) >= 1
 
-    updated = repo.update(db_session, db_obj=created, obj_in=DeviceCredentialUpdate(name="DevRepo Key Updated"))
+    updated = await repo.update(async_db_session, db_obj=created, obj_in=DeviceCredentialUpdate(name="DevRepo Key Updated"))
     assert updated.name == "DevRepo Key Updated"
 
-    repo.delete(db_session, created.id)
-    assert repo.get(db_session, created.id) is None
+    await repo.delete(async_db_session, created.id)
+    assert (await repo.get(async_db_session, created.id)) is None
 
 
-def test_firmware_repository(db_session):
-    repo = FirmwareRepository()
+async def test_firmware_repository(async_db_session):
+    repo = AsyncFirmwareRepository()
 
-    fw = repo.create(db_session, version="9.9.9", file_path="/tmp/fw.bin")
+    fw = await repo.create(async_db_session, version="9.9.9", file_path="/tmp/fw.bin")
     assert fw.id is not None
 
-    assert repo.get_by_version(db_session, "9.9.9") is not None
-    assert repo.get_latest(db_session) is not None
-    assert len(repo.get_all(db_session)) >= 1
+    assert (await repo.get_by_version(async_db_session, "9.9.9")) is not None
+    assert (await repo.get_latest(async_db_session)) is not None
+    assert len((await repo.get_all(async_db_session))) >= 1
 
 
-def test_biometric_repository(db_session):
-    repo = BiometricRepository()
+async def test_biometric_repository(async_db_session):
+    repo = AsyncBiometricRepository()
 
-    assert repo.get_by_sensor_index(db_session, 999999) is None
-    assert repo.get_manager_with_biometric(db_session) is None or True
+    assert (await repo.get_by_sensor_index(async_db_session, 999999)) is None
+    assert (await repo.get_manager_with_biometric(async_db_session)) is None or True
 
 
 @pytest.mark.asyncio
@@ -94,8 +87,8 @@ async def test_async_device_repositories(async_db_mock):
     await cred_repo.delete(async_db_mock, 1)
 
 
-def test_firmware_repository_create_obj_in(db_session):
+async def test_firmware_repository_create_obj_in(async_db_session):
     from app.features.devices.device_models import Firmware
-    repo = FirmwareRepository()
-    fw = repo.create(db_session, obj_in=Firmware(version="8.8.8", file_path="/tmp/fw8.bin"))
+    repo = AsyncFirmwareRepository()
+    fw = await repo.create(async_db_session, obj_in=Firmware(version="8.8.8", file_path="/tmp/fw8.bin"))
     assert fw.version == "8.8.8"

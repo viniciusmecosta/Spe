@@ -11,7 +11,7 @@ from app.shared.enums import UserRole
 
 
 def test_init_db_creates_user(db_session):
-    with patch("app.features.users.user_repository.user_repository.get_by_username", return_value=None):
+    with patch("app.features.users.user_repository.async_user_repository.get_by_username", return_value=None):
         with patch("app.initial_data.get_password_hash", return_value="hashed"):
             init_db(db_session)
 
@@ -42,7 +42,7 @@ def test_init_db_requires_both_credentials(monkeypatch, db_session, username, pa
 
 def test_init_db_user_exists(db_session):
     fake_user = MagicMock()
-    with patch("app.features.users.user_repository.user_repository.get_by_username", return_value=fake_user):
+    with patch("app.features.users.user_repository.async_user_repository.get_by_username", return_value=fake_user):
         init_db(db_session)
 
 
@@ -68,7 +68,7 @@ import sys
 def test_initial_data_module_main():
     mock_db = MagicMock()
     with patch("app.database.session.get_db_session") as mock_get_db, \
-            patch("app.features.users.user_repository.user_repository.get_by_username", return_value=MagicMock()):
+            patch("app.features.users.user_repository.async_user_repository.get_by_username", return_value=MagicMock()):
         mock_get_db.return_value.__enter__.return_value = mock_db
         with patch.dict(sys.modules):
             sys.modules.pop("app.initial_data", None)

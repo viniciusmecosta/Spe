@@ -117,7 +117,7 @@ async def test_holiday_removes_excess_and_deletion_restores_it(api, pg_session_f
                 AuditLog.action == "INVALIDATE_DAILY_EXCESS", AuditLog.entity_id == excess["id"],
             ))
             assert invalidation.old_data["status"] == review.upper()
-        await daily_excess_service.evaluate_user_day_async(session, user_id, date(2026, 9, 29))
+        await session.run_sync(daily_excess_service.evaluate_user_day_sync, user_id, date(2026, 9, 29))
         await session.commit()
         pending = await session.scalar(select(AdjustmentRequest).where(
             AdjustmentRequest.user_id == user_id, AdjustmentRequest.target_date == date(2026, 9, 29),

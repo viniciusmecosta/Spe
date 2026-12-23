@@ -166,7 +166,7 @@ def test_validate_employee_report_period_january(excel_service, mock_user, monke
 @pytest.mark.asyncio
 @patch.object(ExcelService, '_validate_employee_report_period')
 @patch('app.features.reports.excel_service.report_service')
-@patch('app.features.reports.excel_service.company_repository')
+@patch('app.features.reports.excel_service.async_company_repository', new_callable=AsyncMock)
 @patch('os.path.exists')
 async def test_generate_excel_report(mock_exists, mock_company_repo, mock_report_service, mock_validate, excel_service,
                                      db_session_mock, mock_user):
@@ -178,22 +178,8 @@ async def test_generate_excel_report(mock_exists, mock_company_repo, mock_report
     mock_company.address = 'Address'
     mock_company.name = 'Company'
     mock_company_repo.get_current.return_value = mock_company
-    query_mock = MagicMock()
-    query_mock.options.return_value = query_mock
-    query_mock.filter.return_value = query_mock
-
-    def mock_query_side_effect(model):
-        if getattr(model, '__name__', '') == 'User':
-            query_mock.all.return_value = [mock_user]
-            return query_mock
-        else:
-            other_mock = MagicMock()
-            other_mock.filter.return_value = other_mock
-            other_mock.all.return_value = []
-            return other_mock
-
-    db_session_mock.query.side_effect = mock_query_side_effect
-    mock_report_service.apply_employee_filters.return_value = query_mock
+    db_session_mock.rows_by_model[User] = [mock_user]
+    mock_report_service.apply_employee_filters.side_effect = lambda statement, ids: statement
     mock_report_service.get_month_range.return_value = (datetime(2023, 5, 1).date(), datetime(2023, 5, 31).date())
     mock_report = MagicMock()
     mock_report.summary.total_worked_minutes = 100
@@ -219,7 +205,7 @@ async def test_generate_excel_report(mock_exists, mock_company_repo, mock_report
 
 @pytest.mark.asyncio
 @patch('app.features.reports.excel_service.report_service')
-@patch('app.features.reports.excel_service.company_repository')
+@patch('app.features.reports.excel_service.async_company_repository', new_callable=AsyncMock)
 async def test_generate_excel_report_no_logo(mock_company_repo, mock_report_service, excel_service, db_session_mock,
                                              mock_user):
     mock_company = MagicMock()
@@ -229,22 +215,8 @@ async def test_generate_excel_report_no_logo(mock_company_repo, mock_report_serv
     mock_company.address = 'Address'
     mock_company.name = 'Company'
     mock_company_repo.get_current.return_value = mock_company
-    query_mock = MagicMock()
-    query_mock.options.return_value = query_mock
-    query_mock.filter.return_value = query_mock
-
-    def mock_query_side_effect(model):
-        if getattr(model, '__name__', '') == 'User':
-            query_mock.all.return_value = [mock_user]
-            return query_mock
-        else:
-            other_mock = MagicMock()
-            other_mock.filter.return_value = other_mock
-            other_mock.all.return_value = []
-            return other_mock
-
-    db_session_mock.query.side_effect = mock_query_side_effect
-    mock_report_service.apply_employee_filters.return_value = query_mock
+    db_session_mock.rows_by_model[User] = [mock_user]
+    mock_report_service.apply_employee_filters.side_effect = lambda statement, ids: statement
     mock_report_service.get_month_range.return_value = (datetime(2023, 5, 1).date(), datetime(2023, 5, 31).date())
     mock_report = MagicMock()
     mock_report.summary.total_worked_minutes = 100
@@ -432,7 +404,7 @@ from app.features.reports.report_schemas import UserPayrollSummary, DailyReportI
 @pytest.mark.asyncio
 @patch.object(ExcelService, '_validate_employee_report_period')
 @patch('app.features.reports.excel_service.report_service')
-@patch('app.features.reports.excel_service.company_repository')
+@patch('app.features.reports.excel_service.async_company_repository', new_callable=AsyncMock)
 @patch('os.path.exists')
 async def test_exhaustive_excel_structural_generation(mock_exists, mock_company_repo, mock_report_service,
                                                       mock_validate,
@@ -445,22 +417,8 @@ async def test_exhaustive_excel_structural_generation(mock_exists, mock_company_
     mock_company.address = 'Address'
     mock_company.name = 'Company'
     mock_company_repo.get_current.return_value = mock_company
-    query_mock = MagicMock()
-    query_mock.options.return_value = query_mock
-    query_mock.filter.return_value = query_mock
-
-    def mock_query_side_effect(model):
-        if getattr(model, '__name__', '') == 'User':
-            query_mock.all.return_value = [mock_user]
-            return query_mock
-        else:
-            other_mock = MagicMock()
-            other_mock.filter.return_value = other_mock
-            other_mock.all.return_value = []
-            return other_mock
-
-    db_session_mock.query.side_effect = mock_query_side_effect
-    mock_report_service.apply_employee_filters.return_value = query_mock
+    db_session_mock.rows_by_model[User] = [mock_user]
+    mock_report_service.apply_employee_filters.side_effect = lambda statement, ids: statement
     mock_report_service.get_month_range.return_value = (datetime(2023, 10, 1).date(), datetime(2023, 10, 31).date())
     mock_report = MagicMock()
     mock_report.summary = UserPayrollSummary(user_id=1, user_name='Teste Nevoa', total_worked_time='10:00',
@@ -666,7 +624,7 @@ def test_build_day_row_abono_status(excel_builder):
 
 
 @pytest.mark.asyncio
-@patch("app.features.reports.excel_service.company_repository")
+@patch("app.features.reports.excel_service.async_company_repository", new_callable=AsyncMock)
 @patch("app.features.reports.excel_service.report_service")
 async def test_generate_excel_report_with_records_and_adjustments(mock_report_service, mock_comp_repo, excel_service,
                                                                   db_session_mock):
@@ -681,10 +639,6 @@ async def test_generate_excel_report_with_records_and_adjustments(mock_report_se
     user.role = UserRole.EMPLOYEE
     user.historical_schedules = []
 
-    query_mock = MagicMock()
-    query_mock.options.return_value = query_mock
-    query_mock.all.return_value = [user]
-
     rec = MagicMock(spec=TimeRecord)
     rec.user_id = 1
     rec.record_datetime = datetime(2023, 10, 10, 8, 0)
@@ -693,17 +647,7 @@ async def test_generate_excel_report_with_records_and_adjustments(mock_report_se
     adj.user_id = 1
     adj.target_date = date(2023, 10, 10)
 
-    def side_query_filter(model):
-        m = MagicMock()
-        if model == TimeRecord:
-            m.filter.return_value.all.return_value = [rec]
-        elif model == AdjustmentRequest:
-            m.filter.return_value.all.return_value = [adj]
-        else:
-            m.options.return_value.all.return_value = [user]
-        return m
-
-    db_session_mock.query.side_effect = side_query_filter
+    db_session_mock.rows_by_model.update({User: [user], TimeRecord: [rec], AdjustmentRequest: [adj]})
     mock_comp_repo.get_current.return_value = None
     mock_report_service.get_month_range.return_value = (date(2023, 10, 1), date(2023, 10, 31))
     mock_report_service.apply_employee_filters.side_effect = lambda q, e: q
@@ -724,6 +668,7 @@ async def test_generate_excel_report_with_records_and_adjustments(mock_report_se
 
 @pytest.mark.asyncio
 async def test_generate_excel_report_filters_ignored_records(excel_service, db_session_mock):
+    from app.features.time_records.time_record_models import TimeRecord
     from app.features.users.user_models import User
     from unittest.mock import patch, MagicMock
 
@@ -732,40 +677,16 @@ async def test_generate_excel_report_filters_ignored_records(excel_service, db_s
     user.name = 'Test'
     user.historical_schedules = []
 
-    mock_query_tr = MagicMock()
-    mock_query_tr.options.return_value = mock_query_tr
-    mock_query_tr.filter.return_value = mock_query_tr
-    mock_query_tr.all.return_value = []
+    db_session_mock.rows_by_model[User] = [user]
 
-    def mock_query_side_effect(model):
-        mock_q = MagicMock()
-        mock_q.options.return_value = mock_q
-        if getattr(model, '__name__', '') == 'User':
-            mock_q.filter.return_value = mock_q
-            mock_q.all.return_value = [user]
-            return mock_q
-        elif getattr(model, '__name__', '') == 'TimeRecord':
-            return mock_query_tr
-        else:
-            mock_q.filter.return_value = mock_q
-            mock_q.all.return_value = []
-            return mock_q
-
-    db_session_mock.query.side_effect = mock_query_side_effect
-
-    with patch('app.features.companies.company_repository.company_repository.get_current', return_value=None), \
+    with patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=None), \
             patch('app.features.reports.report_service.report_service.get_advanced_user_report', new_callable=AsyncMock,
                   return_value=None):
         await excel_service.generate_excel_report(db_session_mock, 1, 2024, [1])
 
-    filter_args = mock_query_tr.filter.call_args[0]
-    is_ignored_filtered = False
-    for arg in filter_args:
-        if 'is_ignored' in str(arg) and 'false' in str(arg).lower():
-            is_ignored_filtered = True
-            break
-
-    assert is_ignored_filtered, "O filtro TimeRecord.is_ignored == False deve ser aplicado no ExcelService!"
+    statements = [call.args[0] for call in db_session_mock.scalars.call_args_list]
+    records = next(item for item in statements if item.column_descriptions[0]["entity"] is TimeRecord)
+    assert "time_records.is_ignored IS false" in str(records)
 
 
 @pytest.mark.asyncio
@@ -779,28 +700,9 @@ async def test_insert_header_includes_generated_at_and_metadata(excel_service, d
     user.name = 'Test'
     user.historical_schedules = []
 
-    mock_query_tr = MagicMock()
-    mock_query_tr.options.return_value = mock_query_tr
-    mock_query_tr.filter.return_value = mock_query_tr
-    mock_query_tr.all.return_value = []
+    db_session_mock.rows_by_model[User] = [user]
 
-    def mock_query_side_effect(model):
-        mock_q = MagicMock()
-        mock_q.options.return_value = mock_q
-        if getattr(model, '__name__', '') == 'User':
-            mock_q.filter.return_value = mock_q
-            mock_q.all.return_value = [user]
-            return mock_q
-        elif getattr(model, '__name__', '') == 'TimeRecord':
-            return mock_query_tr
-        else:
-            mock_q.filter.return_value = mock_q
-            mock_q.all.return_value = []
-            return mock_q
-
-    db_session_mock.query.side_effect = mock_query_side_effect
-
-    with patch('app.features.companies.company_repository.company_repository.get_current', return_value=None), \
+    with patch('app.features.companies.company_repository.async_company_repository.get_current', return_value=None), \
             patch('app.features.reports.report_service.report_service.get_advanced_user_report', new_callable=AsyncMock,
                   return_value=None):
         res = await excel_service.generate_excel_report(db_session_mock, 1, 2024, [1])
@@ -860,14 +762,6 @@ async def test_excel_service_fetch_data_branches(excel_service, async_db_mock):
 
         recs, adjs, hols = await excel_service._fetch_batch_data(
             async_db_mock, [1], datetime(2026, 8, 1), datetime(2026, 8, 31),
-            date(2026, 8, 1), date(2026, 8, 31), 8, 2026
-        )
-        assert recs == []
-
-    sync_session = MagicMock(spec=["query"])
-    with patch("app.features.reports.excel_service.holiday_repository.get_by_month", return_value=[]):
-        recs, adjs, hols = await excel_service._fetch_batch_data(
-            sync_session, [], datetime(2026, 8, 1), datetime(2026, 8, 31),
             date(2026, 8, 1), date(2026, 8, 31), 8, 2026
         )
         assert recs == []

@@ -1,19 +1,17 @@
-import inspect
-from collections.abc import Generator
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, Query, Request, Security, status
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.security import get_api_key_hash
 from app.database.session import (
-    SessionLocal,
     get_async_db,
 )
 from app.features.auth.auth_models import RefreshToken
@@ -30,34 +28,16 @@ api_key_header = APIKeyHeader(name="X-API-KEY", scheme_name="DeviceApiKey", auto
 SESSION_ENDED_DETAIL = "Sessão encerrada. Entre novamente."
 
 
-def get_db() -> Generator[Session, None, None]:
-    try:
-        db = SessionLocal()
-        yield db
-    finally:
-        db.close()
-
-
-async def _fetch_user_by_id(db: Any, user_id: int) -> User | None:
+async def _fetch_user_by_id(db: AsyncSession, user_id: int) -> User | None:
     stmt = (
         select(User)
         .options(selectinload(User.current_schedules_rel), selectinload(User.biometrics))
         .where(User.id == user_id)
     )
-    if hasattr(db, "scalars"):
-        res = db.scalars(stmt)
-        if inspect.isawaitable(res):
-            res = await res
-        return res.first() if hasattr(res, "first") else None
-    return (
-        db.query(User)
-        .options(selectinload(User.current_schedules_rel), selectinload(User.biometrics))
-        .filter(User.id == user_id)
-        .first()
-    )
+    return (await db.scalars(stmt)).first()
 
 
-async def _validate_user_session(db: Any, user: User, token_data: TokenPayload) -> None:
+async def _validate_user_session(db: AsyncSession, user: User, token_data: TokenPayload) -> None:
     if token_data.ver != (user.auth_version or 0):
         raise HTTPException(
             status_code=401,
@@ -83,7 +63,7 @@ async def _validate_user_session(db: Any, user: User, token_data: TokenPayload) 
 
 
 async def get_password_change_user(
-        db: Annotated[Any, Depends(get_async_db)],
+        db: Annotated[AsyncSession, Depends(get_async_db)],
         token: Annotated[str, Depends(reusable_oauth2)],
 ) -> User:
     try:
@@ -115,7 +95,7 @@ async def get_password_change_user(
 
 
 async def get_current_user(
-    db: Annotated[Any, Depends(get_async_db)],
+    db: Annotated[AsyncSession, Depends(get_async_db)],
     token: Annotated[str, Depends(reusable_oauth2)],
 ) -> User:
     current_user = await get_password_change_user(db, token)
@@ -159,7 +139,7 @@ def get_current_maintainer(
 async def verify_device_api_key(
         request: Request,
         api_key: Annotated[str | None, Security(api_key_header)],
-        db: Annotated[Any, Depends(get_async_db)],
+        db: Annotated[AsyncSession, Depends(get_async_db)],
 ) -> DeviceCredential:
     if not api_key:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Chave de API do dispositivo ausente.")
@@ -169,16 +149,7 @@ async def verify_device_api_key(
         DeviceCredential.api_key_hash == hashed_key,
         DeviceCredential.key_type == DeviceKeyType.DEVICE,
     )
-    if hasattr(db, "scalars"):
-        res = db.scalars(stmt)
-        if inspect.isawaitable(res):
-            res = await res
-        device = res.first() if hasattr(res, "first") else None
-    else:
-        device = db.query(DeviceCredential).filter(
-            DeviceCredential.api_key_hash == hashed_key,
-            DeviceCredential.key_type == DeviceKeyType.DEVICE,
-        ).first()
+    device = (await db.scalars(stmt)).first()
 
     if not device or not device.is_active:
         raise HTTPException(

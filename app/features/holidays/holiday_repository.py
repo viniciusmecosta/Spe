@@ -2,9 +2,8 @@ from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 
-from app.database.repository import AsyncBaseRepository, BaseRepository
+from app.database.repository import AsyncBaseRepository
 from app.features.holidays.holiday_models import Holiday
 from app.features.holidays.holiday_schemas import HolidayCreate
 
@@ -13,28 +12,6 @@ def _month_stmt(month: int, year: int):
     start_date = date(year, month, 1)
     end_date = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     return select(Holiday).where(Holiday.date >= start_date, Holiday.date < end_date)
-
-
-class HolidayRepository(BaseRepository[Holiday, HolidayCreate, HolidayCreate]):
-    def __init__(self):
-        super().__init__(Holiday)
-
-    def get_all(self, db: Session) -> list[Holiday]:
-        stmt = select(Holiday).order_by(Holiday.date)
-        return list(db.scalars(stmt).all())
-
-    def get_by_date(self, db: Session, check_date: date) -> Holiday | None:
-        stmt = select(Holiday).where(Holiday.date == check_date)
-        return db.scalars(stmt).first()
-
-    def get_by_id(self, db: Session, id: int) -> Holiday | None:
-        return super().get(db, id)
-
-    def get_by_month(self, db: Session, month: int, year: int) -> list[Holiday]:
-        return list(db.scalars(_month_stmt(month, year)).all())
-
-    def delete(self, db: Session, id: int):
-        super().remove(db, id=id)
 
 
 class AsyncHolidayRepository(AsyncBaseRepository[Holiday, HolidayCreate, HolidayCreate]):
@@ -62,5 +39,4 @@ class AsyncHolidayRepository(AsyncBaseRepository[Holiday, HolidayCreate, Holiday
         await super().remove(db, id=id)
 
 
-holiday_repository = HolidayRepository()
 async_holiday_repository = AsyncHolidayRepository()

@@ -22,7 +22,6 @@ def mock_manager_user() -> User:
 @pytest.fixture
 def client(mock_manager_user: User, db_session_mock: MagicMock) -> TestClient:
     app.dependency_overrides[deps.get_current_manager] = lambda: mock_manager_user
-    app.dependency_overrides[deps.get_db] = lambda: db_session_mock
     client = TestClient(app)
     yield client
     app.dependency_overrides.clear()

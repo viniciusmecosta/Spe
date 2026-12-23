@@ -44,19 +44,19 @@ def service():
 
 @pytest.fixture
 def mock_repo_user():
-    with patch("app.features.reports.report_service.user_repository") as mock:
+    with patch("app.features.reports.report_service.async_user_repository", new_callable=AsyncMock) as mock:
         yield mock
 
 
 @pytest.fixture
 def mock_repo_time_record():
-    with patch("app.features.reports.report_service.time_record_repository") as mock:
+    with patch("app.features.reports.report_service.async_time_record_repository", new_callable=AsyncMock) as mock:
         yield mock
 
 
 @pytest.fixture
 def mock_repo_holiday():
-    with patch("app.features.reports.report_service.holiday_repository") as mock:
+    with patch("app.features.reports.report_service.async_holiday_repository", new_callable=AsyncMock) as mock:
         yield mock
 
 
@@ -667,8 +667,7 @@ async def test_validate_excel_export_permission_maintainer(service, mock_db):
 async def test_validate_excel_export_permission_manager_pending_adjustments(service, mock_db):
     mgr = MagicMock(spec=User)
     mgr.role = UserRole.MANAGER
-    mock_db.query.side_effect = None
-    mock_db.query.return_value.items = [AdjustmentRequest()]
+    mock_db.scalar.side_effect = lambda statement: True
     target_date = datetime(2024, 2, 1)
     with pytest.raises(PendingAdjustmentsExistError) as exc_mgr:
         await service.validate_excel_export_permission(mock_db, mgr, 1, 2024, target_date)
@@ -679,8 +678,7 @@ async def test_validate_excel_export_permission_manager_pending_adjustments(serv
 async def test_validate_excel_export_permission_manager_no_pending(service, mock_db):
     mgr = MagicMock(spec=User)
     mgr.role = UserRole.MANAGER
-    mock_db.query.side_effect = None
-    mock_db.query.return_value.items = []
+    mock_db.scalar.side_effect = lambda statement: False
     await service.validate_excel_export_permission(mock_db, mgr, 1, 2024, datetime(2024, 2, 1))
 
 
@@ -712,8 +710,7 @@ async def test_validate_excel_export_permission_employee_unclosed_payroll(servic
     emp.role = UserRole.EMPLOYEE
     emp.can_export_report = True
     now = datetime(2024, 5, 1)
-    mock_db.query.side_effect = None
-    mock_db.query.return_value.items = []
+    mock_db.scalar.side_effect = lambda statement: False
     with pytest.raises(PayrollNotClosedForReportError) as exc_emp3:
         await service.validate_excel_export_permission(mock_db, emp, 4, 2024, now)
     assert exc_emp3.value.status_code == 400
@@ -725,12 +722,11 @@ async def test_validate_excel_export_permission_employee_success(service, mock_d
     emp.role = UserRole.EMPLOYEE
     emp.can_export_report = True
     now = datetime(2024, 5, 1)
-    mock_db.query.side_effect = None
-    mock_db.query.return_value.items = [PayrollClosure(month=4, year=2024, is_closed=True)]
+    mock_db.scalar.side_effect = lambda statement: True
     await service.validate_excel_export_permission(mock_db, emp, 4, 2024, now)
 
     now_jan = datetime(2024, 1, 15)
-    mock_db.query.return_value.items = [PayrollClosure(month=12, year=2023, is_closed=True)]
+    mock_db.scalar.side_effect = lambda statement: True
     await service.validate_excel_export_permission(mock_db, emp, 12, 2023, now_jan)
 
 
@@ -889,38 +885,6 @@ async def test_fetch_report_data_no_prefetched_async(service):
         assert recs == []
         assert adjs == []
         assert holidays == []
-
-
-@pytest.mark.asyncio
-async def test_fetch_report_data_no_prefetched_sync(service):
-    sync_db = MagicMock()
-    del sync_db.sync_session
-    sync_db.query.return_value.filter.return_value.all.return_value = []
-    with patch("app.features.reports.report_service.time_record_repository.get_by_range", return_value=[]), \
-         patch("app.features.reports.report_service.holiday_repository.get_by_month", return_value=[]):
-        recs, adjs, holidays = await service._fetch_report_data(
-            sync_db, 1, 8, 2026, datetime(2026, 8, 1), datetime(2026, 8, 31, 23, 59, 59), None, None, None
-        )
-        assert recs == []
-        assert adjs == []
-        assert holidays == []
-
-
-@pytest.mark.asyncio
-async def test_validate_manager_export_permission_sync(service):
-    sync_db = MagicMock()
-    del sync_db.sync_session
-    sync_db.query.return_value.scalar.return_value = False
-    await service._validate_manager_export_permission(sync_db, 8, 2026)
-
-
-@pytest.mark.asyncio
-async def test_validate_employee_export_permission_sync(service):
-    sync_db = MagicMock()
-    del sync_db.sync_session
-    sync_db.query.return_value.scalar.return_value = True
-    user = User(id=1, role=UserRole.EMPLOYEE, can_export_report=True)
-    await service._validate_employee_export_permission(sync_db, user, 7, 2026, datetime(2026, 8, 1))
 
 
 def test_report_service_helper_branches(service):

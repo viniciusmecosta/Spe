@@ -22,7 +22,6 @@ def mock_maintainer_user() -> User:
 @pytest.fixture
 def client(mock_maintainer_user: User, db_session_mock: MagicMock) -> TestClient:
     app.dependency_overrides[deps.get_current_maintainer] = lambda: mock_maintainer_user
-    app.dependency_overrides[deps.get_db] = lambda: db_session_mock
     client = TestClient(app)
     yield client
     app.dependency_overrides.clear()
@@ -52,7 +51,6 @@ def test_trigger_manual_backup_forbidden_for_employee(db_session_mock: MagicMock
     employee_user.is_active = True
 
     app.dependency_overrides[deps.get_current_active_user] = lambda: employee_user
-    app.dependency_overrides[deps.get_db] = lambda: db_session_mock
     client = TestClient(app)
 
     response = client.post("/api/v1/operations/jobs", json={"operation": "BACKUP_EMAIL"})

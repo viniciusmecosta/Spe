@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import get_client_device_name, get_client_ip
 from app.database.unit_of_work import (
     persist_changes,
-    persist_sync_changes,
     transactional,
 )
 from app.features.system.audit_service import audit_service, serialize_model
@@ -19,7 +18,6 @@ from app.features.time_records.time_record_models import TimeRecord, get_local_t
 from app.features.time_records.time_record_repository import (
     AsyncTimeRecordRepository,
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.time_records.time_record_schemas import (
     TimeRecordCreateAdmin,
@@ -44,18 +42,11 @@ class TimeRecordAdminService:
     def repo(self) -> AsyncTimeRecordRepository:
         return self._repo if self._repo is not None else async_time_record_repository
 
-
     async def _commit_and_audit_admin_create(self, session: Any, manager_id: int, record: TimeRecord):
-        if hasattr(session, "sync_session"):
-            await session.flush()
-            await persist_changes(session)
-            await session.refresh(record)
-            await audit_service.async_log_change(session, manager_id, "CREATE_RECORD_ADMIN", new_model=record)
-        else:
-            session.flush()
-            persist_sync_changes(session)
-            session.refresh(record)
-            audit_service.log_change(session, manager_id, "CREATE_RECORD_ADMIN", new_model=record)
+        await session.flush()
+        await persist_changes(session)
+        await session.refresh(record)
+        await audit_service.async_log_change(session, manager_id, "CREATE_RECORD_ADMIN", new_model=record)
 
     def _resolve_admin_metadata(
             self,
@@ -70,10 +61,7 @@ class TimeRecordAdminService:
         return resolved_ip, resolved_device
 
     async def _get_record_by_id(self, session: Any, record_id: int) -> TimeRecord:
-        if hasattr(session, "sync_session"):
-            record = await self.repo.get(session, record_id)
-        else:
-            record = time_record_repository.get(session, record_id)
+        record = await self.repo.get(session, record_id)
         if not record:
             raise TimeRecordNotFoundError(record_id=record_id)
         return record
@@ -116,33 +104,19 @@ class TimeRecordAdminService:
 
     async def _commit_and_audit_admin_update(self, session: Any, manager_id: int, old_data: dict,
                                              new_record: TimeRecord):
-        if hasattr(session, "sync_session"):
-            await session.flush()
-            await persist_changes(session)
-            await session.refresh(new_record)
-            await audit_service.async_log_change(session, manager_id, "UPDATE_RECORD_ADMIN", old_model=old_data,
-                                                 new_model=new_record)
-        else:
-            session.flush()
-            persist_sync_changes(session)
-            session.refresh(new_record)
-            audit_service.log_change(session, manager_id, "UPDATE_RECORD_ADMIN", old_model=old_data,
-                                     new_model=new_record)
+        await session.flush()
+        await persist_changes(session)
+        await session.refresh(new_record)
+        await audit_service.async_log_change(session, manager_id, "UPDATE_RECORD_ADMIN", old_model=old_data,
+                                             new_model=new_record)
 
     async def _commit_and_audit_admin_delete(self, session: Any, manager_id: int, old_data: dict,
                                              justification: str):
-        if hasattr(session, "sync_session"):
-            await self.repo.delete(session, old_data.get("id"), manager_id)
-            await session.flush()
-            await persist_changes(session)
-            await audit_service.async_log_change(session, manager_id, "DELETE_RECORD_ADMIN", old_model=old_data,
-                                                 new_data={"justification": justification})
-        else:
-            time_record_repository.delete(session, old_data.get("id"), manager_id)
-            session.flush()
-            persist_sync_changes(session)
-            audit_service.log_change(session, manager_id, "DELETE_RECORD_ADMIN", old_model=old_data,
-                                     new_data={"justification": justification})
+        await self.repo.delete(session, old_data.get("id"), manager_id)
+        await session.flush()
+        await persist_changes(session)
+        await audit_service.async_log_change(session, manager_id, "DELETE_RECORD_ADMIN", old_model=old_data,
+                                             new_data={"justification": justification})
 
     def _extract_delete_justification(
             self,
@@ -204,21 +178,14 @@ class TimeRecordAdminService:
                 session, obj_in.user_id, obj_in.record_datetime.date()
             )
 
-
-        if hasattr(session, "sync_session"):
-            record = await self.repo.create(session, user_id=obj_in.user_id, record_type=obj_in.record_type,
-                                            record_datetime=obj_in.record_datetime, ip_address=ip_address,
-                                            device_name=device_name if device_name else "")
-        else:
-            record = time_record_repository.create(session, user_id=obj_in.user_id, record_type=obj_in.record_type,
-                                                   record_datetime=obj_in.record_datetime, ip_address=ip_address,
-                                                   device_name=device_name if device_name else "")
+        record = await self.repo.create(session, user_id=obj_in.user_id, record_type=obj_in.record_type,
+                                        record_datetime=obj_in.record_datetime, ip_address=ip_address,
+                                        device_name=device_name if device_name else "")
         record.edited_by = manager_id
         record.edit_justification = obj_in.edit_justification
         session.add(record)
         await self._commit_and_audit_admin_create(session, manager_id, record)
-        if isinstance(session, AsyncSession):
-            await session.refresh(record, ["editor"])
+        await session.refresh(record, ["editor"])
         return record
 
     @transactional(response_model=TimeRecordResponse)
@@ -252,8 +219,7 @@ class TimeRecordAdminService:
         session.add(new_record)
         session.add(record)
         await self._commit_and_audit_admin_update(session, manager_id, old_data, new_record)
-        if isinstance(session, AsyncSession):
-            await session.refresh(new_record, ["editor"])
+        await session.refresh(new_record, ["editor"])
         return new_record
 
     @transactional

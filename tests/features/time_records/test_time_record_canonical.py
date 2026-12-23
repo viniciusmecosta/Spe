@@ -8,10 +8,7 @@ from pydantic import ValidationError
 
 from app.features.time_records.time_record_exceptions import TimeRecordAccessDeniedError
 from app.features.time_records.time_record_models import TimeRecord
-from app.features.time_records.time_record_repository import (
-    AsyncTimeRecordRepository,
-    TimeRecordRepository,
-)
+from app.features.time_records.time_record_repository import AsyncTimeRecordRepository
 from app.features.time_records.time_record_schemas import (
     ManualTimeRecordCreate,
     TimeRecordFilters,
@@ -107,7 +104,7 @@ async def test_manager_list_other_user(role, async_db_mock):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('user_id', [None, 1])
 async def test_employee_list_self(user_id, db_session_mock, mocker):
-    repository = mocker.patch('app.features.time_records.time_record_service.time_record_repository')
+    repository = mocker.patch('app.features.time_records.time_record_service.async_time_record_repository', new_callable=AsyncMock)
     repository.get_filtered.return_value = ['record']
     filters = TimeRecordFilters(user_id=user_id)
     result = await TimeRecordService().list_records(
@@ -119,7 +116,7 @@ async def test_employee_list_self(user_id, db_session_mock, mocker):
 
 @pytest.mark.asyncio
 async def test_employee_cannot_list_other_user(db_session_mock, mocker):
-    repository = mocker.patch('app.features.time_records.time_record_service.time_record_repository')
+    repository = mocker.patch('app.features.time_records.time_record_service.async_time_record_repository', new_callable=AsyncMock)
     service = TimeRecordService(db=db_session_mock)
     filters = TimeRecordFilters(user_id=2)
     actor = User(id=1, role=UserRole.EMPLOYEE)
@@ -179,22 +176,22 @@ async def test_legacy_services_delegate(db_session_mock, mocker, method, record_
     TimeRecordFilters(end_date=datetime(2026, 11, 1, 8)),
     TimeRecordFilters(start_date=datetime(2026, 11, 1, 8), end_date=datetime(2026, 11, 1, 8)),
 ])
-def test_filtered_repository(db_session, normal_user, filters):
+async def test_filtered_repository(async_db_session, async_normal_user, filters):
     now = datetime(2026, 11, 1, 8)
     other_user = User(username="other-user", role=UserRole.EMPLOYEE)
-    db_session.add(other_user)
-    db_session.flush()
+    async_db_session.add(other_user)
+    await async_db_session.flush()
     records = [
-        TimeRecord(user_id=normal_user.id, record_type=RecordType.ENTRY, record_datetime=now),
-        TimeRecord(user_id=normal_user.id, record_type=RecordType.EXIT, record_datetime=now),
-        TimeRecord(user_id=normal_user.id, record_type=RecordType.ENTRY, record_datetime=now, is_ignored=True),
+        TimeRecord(user_id=async_normal_user.id, record_type=RecordType.ENTRY, record_datetime=now),
+        TimeRecord(user_id=async_normal_user.id, record_type=RecordType.EXIT, record_datetime=now),
+        TimeRecord(user_id=async_normal_user.id, record_type=RecordType.ENTRY, record_datetime=now, is_ignored=True),
         TimeRecord(user_id=other_user.id, record_type=RecordType.ENTRY, record_datetime=now),
     ]
-    db_session.add_all(records)
-    db_session.commit()
-    result = TimeRecordRepository().get_filtered(db_session, user_id=normal_user.id, filters=filters)
+    async_db_session.add_all(records)
+    await async_db_session.commit()
+    result = await AsyncTimeRecordRepository().get_filtered(async_db_session, user_id=async_normal_user.id, filters=filters)
     assert [item.id for item in result] == [records[1].id, records[0].id]
-    page = TimeRecordRepository().get_filtered(db_session, user_id=normal_user.id, filters=TimeRecordFilters(skip=1, limit=1))
+    page = await AsyncTimeRecordRepository().get_filtered(async_db_session, user_id=async_normal_user.id, filters=TimeRecordFilters(skip=1, limit=1))
     assert [item.id for item in page] == [records[0].id]
 
 
@@ -220,15 +217,15 @@ def test_optional_date_and_manual_schema():
     (None, datetime(2026, 11, 1, 9), [1, 0]),
     (datetime(2026, 11, 1, 9), datetime(2026, 11, 1, 9), [1]),
 ])
-def test_filtered_repository_date_boundaries(db_session, normal_user, start, end, expected):
+async def test_filtered_repository_date_boundaries(async_db_session, async_normal_user, start, end, expected):
     records = [
-        TimeRecord(user_id=normal_user.id, record_type=RecordType.ENTRY, record_datetime=datetime(2026, 11, 1, hour))
+        TimeRecord(user_id=async_normal_user.id, record_type=RecordType.ENTRY, record_datetime=datetime(2026, 11, 1, hour))
         for hour in (8, 9, 10)
     ]
-    db_session.add_all(records)
-    db_session.commit()
-    result = TimeRecordRepository().get_filtered(
-        db_session, user_id=normal_user.id, filters=TimeRecordFilters(start_date=start, end_date=end),
+    async_db_session.add_all(records)
+    await async_db_session.commit()
+    result = await AsyncTimeRecordRepository().get_filtered(
+        async_db_session, user_id=async_normal_user.id, filters=TimeRecordFilters(start_date=start, end_date=end),
     )
     assert [record.id for record in result] == [records[index].id for index in expected]
 

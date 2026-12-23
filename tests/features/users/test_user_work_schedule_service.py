@@ -15,7 +15,7 @@ from app.features.users.user_work_schedule_service import user_work_schedule_ser
 
 @pytest.mark.asyncio
 async def test_check_payroll_closure_ok(db_session_mock, mocker):
-    mocker.patch("app.features.payroll.payroll_repository.payroll_repository.get_first_closed_in_range", return_value=None)
+    mocker.patch("app.features.payroll.payroll_repository.async_payroll_repository.get_first_closed_in_range", return_value=None)
     await user_work_schedule_service.check_payroll_closure(db_session_mock, date(2026, 9, 1), date(2026, 9, 30))
 
 
@@ -25,7 +25,7 @@ async def test_check_payroll_closure_closed(db_session_mock, mocker):
     closure.is_closed = True
     closure.month = 9
     closure.year = 2026
-    mocker.patch("app.features.payroll.payroll_repository.payroll_repository.get_first_closed_in_range", return_value=closure)
+    mocker.patch("app.features.payroll.payroll_repository.async_payroll_repository.get_first_closed_in_range", return_value=closure)
     start_d = date(2026, 9, 1)
     end_d = date(2026, 9, 30)
     with pytest.raises(SchedulePayrollClosedError) as exc:
@@ -35,7 +35,7 @@ async def test_check_payroll_closure_closed(db_session_mock, mocker):
 
 @pytest.mark.asyncio
 async def test_check_payroll_closure_year_span(db_session_mock, mocker):
-    mocker.patch("app.features.payroll.payroll_repository.payroll_repository.get_first_closed_in_range", return_value=None)
+    mocker.patch("app.features.payroll.payroll_repository.async_payroll_repository.get_first_closed_in_range", return_value=None)
     await user_work_schedule_service.check_payroll_closure(db_session_mock, date(2026, 11, 1), date(2027, 2, 1))
 
 
@@ -85,10 +85,6 @@ def test_extract_schedule_data():
 
 @pytest.mark.asyncio
 async def test_check_schedule_overlap_no_conflict(db_session_mock):
-    scalars_mock = MagicMock()
-    scalars_mock.first.return_value = None
-    db_session_mock.scalars.return_value = scalars_mock
-
     await user_work_schedule_service.check_schedule_overlap(
         db_session_mock, user_id=1, day_of_week=1,
         valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
@@ -101,9 +97,7 @@ async def test_check_schedule_overlap_conflict_raises(db_session_mock):
         id=5, user_id=1, day_of_week=1,
         valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
     )
-    scalars_mock = MagicMock()
-    scalars_mock.first.return_value = existing
-    db_session_mock.scalars.return_value = scalars_mock
+    db_session_mock.rows = [existing]
 
     v_from = date(2026, 9, 15)
     v_until = date(2026, 9, 30)
@@ -117,10 +111,6 @@ async def test_check_schedule_overlap_conflict_raises(db_session_mock):
 
 @pytest.mark.asyncio
 async def test_check_schedule_overlap_ignore_id(db_session_mock):
-    scalars_mock = MagicMock()
-    scalars_mock.first.return_value = None
-    db_session_mock.scalars.return_value = scalars_mock
-
     await user_work_schedule_service.check_schedule_overlap(
         db_session_mock, user_id=1, day_of_week=1,
         valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
@@ -134,9 +124,7 @@ async def test_check_schedule_overlap_open_ended(db_session_mock):
         id=5, user_id=1, day_of_week=0,
         valid_from=date(2026, 1, 1), valid_until=None,
     )
-    scalars_mock = MagicMock()
-    scalars_mock.first.return_value = existing
-    db_session_mock.scalars.return_value = scalars_mock
+    db_session_mock.rows = [existing]
 
     v_from = date(2026, 9, 1)
     v_until = date(2026, 9, 30)
@@ -154,9 +142,7 @@ async def test_get_bulk_schedules(db_session_mock):
         valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
         entry_1=time(8, 0), exit_1=time(17, 0), entry_2=None, exit_2=None,
     )
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = [cfg1]
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = [cfg1]
 
     res = await user_work_schedule_service.get_bulk_schedules(db_session_mock, 9, 2026)
     assert len(res) == 1
@@ -172,9 +158,7 @@ async def test_get_bulk_schedule_found(db_session_mock):
         valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
         entry_1=time(8, 0), exit_1=time(17, 0), entry_2=None, exit_2=None,
     )
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = [cfg1]
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = [cfg1]
 
     res = await user_work_schedule_service.get_bulk_schedule(db_session_mock, date(2026, 9, 1), date(2026, 9, 30))
     assert res["valid_from"] == date(2026, 9, 1)
@@ -183,9 +167,7 @@ async def test_get_bulk_schedule_found(db_session_mock):
 
 @pytest.mark.asyncio
 async def test_get_bulk_schedule_not_found(db_session_mock):
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = []
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = []
 
     d1 = date(2026, 9, 1)
     d2 = date(2026, 9, 30)
@@ -198,12 +180,10 @@ async def test_get_bulk_schedule_not_found(db_session_mock):
 async def test_bulk_add_schedules_success(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
     mocker.patch.object(user_work_schedule_service, "check_schedule_overlap", new_callable=AsyncMock)
-    mocker.patch("app.features.system.audit_service.audit_service.log_change")
+    mocker.patch("app.features.system.audit_service.audit_service.async_log_change")
 
     user = User(id=1, name="Test User")
-    mock_result = mocker.MagicMock()
-    mock_result.scalars.return_value.all.return_value = [user]
-    db_session_mock.execute.return_value = mock_result
+    db_session_mock.rows_by_model[User] = [user]
 
     bulk_data = {
         "valid_from": date(2026, 9, 1),
@@ -242,7 +222,6 @@ async def test_bulk_add_schedules_no_users(db_session_mock):
 @pytest.mark.asyncio
 async def test_bulk_add_schedules_user_not_found(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
-    db_session_mock.execute.return_value.scalars.return_value.all.return_value = []
 
     bulk_data = {
         "valid_from": date(2026, 9, 1),
@@ -263,9 +242,7 @@ async def test_bulk_add_schedules_overlap_error(db_session_mock, mocker):
     )
 
     user = User(id=1, name="Test User")
-    mock_result = mocker.MagicMock()
-    mock_result.scalars.return_value.all.return_value = [user]
-    db_session_mock.execute.return_value = mock_result
+    db_session_mock.rows_by_model[User] = [user]
 
     bulk_data = {
         "valid_from": date(2026, 9, 1),
@@ -281,7 +258,7 @@ async def test_bulk_add_schedules_overlap_error(db_session_mock, mocker):
 async def test_update_bulk_schedules_success(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
     mocker.patch.object(user_work_schedule_service, "check_schedule_overlap", new_callable=AsyncMock)
-    mocker.patch("app.features.system.audit_service.audit_service.log_change")
+    mocker.patch("app.features.system.audit_service.audit_service.async_log_change")
 
     old_cfg_update = UserWorkScheduleConfig(
         id=10, user_id=1, day_of_week=1, valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
@@ -290,14 +267,10 @@ async def test_update_bulk_schedules_success(db_session_mock, mocker):
         id=11, user_id=1, day_of_week=2, valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
     )
 
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = [old_cfg_update, old_cfg_delete]
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = [old_cfg_update, old_cfg_delete]
 
     user = User(id=1, name="Test User")
-    mock_result = mocker.MagicMock()
-    mock_result.scalars.return_value.all.return_value = [user]
-    db_session_mock.execute.return_value = mock_result
+    db_session_mock.rows_by_model[User] = [user]
 
     bulk_data = {
         "valid_from": date(2026, 9, 1),
@@ -346,10 +319,7 @@ async def test_update_bulk_schedules_exceeds_duration(db_session_mock):
 @pytest.mark.asyncio
 async def test_update_bulk_schedules_user_not_found(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = []
-    db_session_mock.query.return_value = query_mock
-    db_session_mock.execute.return_value.scalars.return_value.all.return_value = []
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = []
 
     d1 = date(2026, 9, 1)
     d2 = date(2026, 9, 30)
@@ -376,14 +346,10 @@ async def test_update_bulk_schedules_overlap_error(db_session_mock, mocker):
     old_cfg = UserWorkScheduleConfig(
         id=10, user_id=1, day_of_week=1, valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
     )
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = [old_cfg]
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = [old_cfg]
 
     user = User(id=1, name="Test User")
-    mock_result = mocker.MagicMock()
-    mock_result.scalars.return_value.all.return_value = [user]
-    db_session_mock.execute.return_value = mock_result
+    db_session_mock.rows_by_model[User] = [user]
 
     d1 = date(2026, 9, 1)
     d2 = date(2026, 9, 30)
@@ -402,14 +368,12 @@ async def test_update_bulk_schedules_overlap_error(db_session_mock, mocker):
 @pytest.mark.asyncio
 async def test_delete_bulk_schedules_success(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
-    mocker.patch("app.features.system.audit_service.audit_service.log_change")
+    mocker.patch("app.features.system.audit_service.audit_service.async_log_change")
 
     old_cfg = UserWorkScheduleConfig(
         id=10, user_id=1, day_of_week=1, valid_from=date(2026, 9, 1), valid_until=date(2026, 9, 30),
     )
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = [old_cfg]
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = [old_cfg]
 
     res = await user_work_schedule_service.delete_bulk_schedules(
         db_session_mock, date(2026, 9, 1), date(2026, 9, 30), 99,
@@ -421,9 +385,7 @@ async def test_delete_bulk_schedules_success(db_session_mock, mocker):
 @pytest.mark.asyncio
 async def test_delete_bulk_schedules_not_found(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = []
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = []
 
     d1 = date(2026, 9, 1)
     d2 = date(2026, 9, 30)
@@ -438,12 +400,10 @@ async def test_delete_bulk_schedules_not_found(db_session_mock, mocker):
 async def test_bulk_schedule_operations(db_session_mock, mocker):
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)
     mocker.patch.object(user_work_schedule_service, "check_schedule_overlap", new_callable=AsyncMock)
-    mocker.patch("app.features.system.audit_service.audit_service.log_change")
+    mocker.patch("app.features.system.audit_service.audit_service.async_log_change")
 
     user_mock = User(id=1, name="Test User")
-    mock_res = mocker.MagicMock()
-    mock_res.scalars.return_value.all.return_value = [user_mock]
-    db_session_mock.execute.return_value = mock_res
+    db_session_mock.rows_by_model[User] = [user_mock]
 
     valid_from = date(2026, 8, 1)
     valid_until = date(2026, 8, 15)
@@ -461,9 +421,7 @@ async def test_bulk_schedule_operations(db_session_mock, mocker):
     old_cfg = UserWorkScheduleConfig(
         id=10, user_id=1, day_of_week=0, valid_from=valid_from, valid_until=valid_until,
     )
-    query_mock = MagicMock()
-    query_mock.filter.return_value.all.return_value = [old_cfg]
-    db_session_mock.query.return_value = query_mock
+    db_session_mock.rows_by_model[UserWorkScheduleConfig] = [old_cfg]
 
     await user_work_schedule_service.update_bulk_schedules(
         db_session_mock, old_valid_from=valid_from, old_valid_until=valid_until,
@@ -540,6 +498,7 @@ async def test_bulk_add_schedules_success_async_session(mocker):
     async_session = MagicMock()
     async_session.sync_session = MagicMock()
     async_session.flush = AsyncMock()
+    async_session.run_sync = AsyncMock()
     user = User(id=1, name="Test User")
     mock_result = MagicMock()
     mock_result.scalars.return_value.all.return_value = [user]
@@ -565,6 +524,7 @@ async def test_update_bulk_schedules_success_async_session(mocker):
     async_session = MagicMock()
     async_session.sync_session = MagicMock()
     async_session.flush = AsyncMock()
+    async_session.run_sync = AsyncMock()
     async_session.delete = AsyncMock()
 
     old_cfg_update = UserWorkScheduleConfig(
@@ -609,6 +569,7 @@ async def test_bulk_schedule_with_pydantic_model(mocker):
     async_session = MagicMock()
     async_session.sync_session = MagicMock()
     async_session.flush = AsyncMock()
+    async_session.run_sync = AsyncMock()
     async_session.delete = AsyncMock()
 
     mocker.patch.object(user_work_schedule_service, "check_payroll_closure", new_callable=AsyncMock)

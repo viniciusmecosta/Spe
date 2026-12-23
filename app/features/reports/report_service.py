@@ -16,7 +16,6 @@ from app.features.daily_summaries.daily_summary_service import (
 )
 from app.features.holidays.holiday_repository import (
     async_holiday_repository,
-    holiday_repository,
 )
 from app.features.payroll.payroll_models import PayrollClosure
 from app.features.reports.report_exceptions import (
@@ -38,13 +37,11 @@ from app.features.reports.report_schemas import (
 from app.features.time_records.time_record_models import TimeRecord
 from app.features.time_records.time_record_repository import (
     async_time_record_repository,
-    time_record_repository,
 )
 from app.features.timesheets.anomaly_service import anomaly_service
 from app.features.users.user_models import User
 from app.features.users.user_repository import (
     async_user_repository,
-    user_repository,
 )
 from app.shared import deps
 from app.shared.enums import AdjustmentStatus, UserRole
@@ -80,7 +77,6 @@ class ReportService:
             records, adjustments, holidays, schedules,
         )
 
-
     def apply_employee_filters(self, query, employee_ids: list[int] | None = None):
         query = query.filter(User.role == UserRole.EMPLOYEE)
         query = query.filter(User.is_exempt_from_rules.is_(False))
@@ -90,34 +86,19 @@ class ReportService:
 
     _apply_employee_filters = apply_employee_filters
 
-
     async def _fetch_history_data(self, session, user_id, start_dt, end_dt, start_date, end_date, month, year, ignore_excessive):
-        if hasattr(session, "sync_session"):
-            records = await async_time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
-            holidays = await async_holiday_repository.get_by_month(session, month, year)
-            anomalies = await anomaly_service.get_anomalies(session, start_date, end_date, user_id, ignore_excessive_hours=ignore_excessive, ignore_extra_time=True)
-            adj_stmt = select(AdjustmentRequest).where(
-                AdjustmentRequest.user_id == user_id,
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None)
-            )
-            adj_res = await session.scalars(adj_stmt)
-            all_adjustments = list(adj_res.all())
-        else:
-            records = time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
-            holidays = holiday_repository.get_by_month(session, month, year)
-            anomalies = anomaly_service.get_anomalies(session, start_date, end_date, user_id, ignore_excessive_hours=ignore_excessive, ignore_extra_time=True)
-            if hasattr(anomalies, "__await__"):
-                anomalies = await anomalies
-            all_adjustments = session.query(AdjustmentRequest).filter(
-                AdjustmentRequest.user_id == user_id,
-                AdjustmentRequest.target_date >= start_date,
-                AdjustmentRequest.target_date <= end_date,
-                AdjustmentRequest.deleted_at.is_(None)
-            ).all()
+        records = await async_time_record_repository.get_by_range(session, user_id, start_dt, end_dt)
+        holidays = await async_holiday_repository.get_by_month(session, month, year)
+        anomalies = await anomaly_service.get_anomalies(session, start_date, end_date, user_id, ignore_excessive_hours=ignore_excessive, ignore_extra_time=True)
+        adj_stmt = select(AdjustmentRequest).where(
+            AdjustmentRequest.user_id == user_id,
+            AdjustmentRequest.target_date >= start_date,
+            AdjustmentRequest.target_date <= end_date,
+            AdjustmentRequest.deleted_at.is_(None)
+        )
+        adj_res = await session.scalars(adj_stmt)
+        all_adjustments = list(adj_res.all())
         return records, holidays, anomalies, all_adjustments
-
 
     async def get_history_report(self, db: Any | None = None, user_id: int = 0, month: int | None = None,
                                  year: int | None = None,
@@ -138,10 +119,7 @@ class ReportService:
         elif datetime(year, month, 1).date() > now.date():
             return HistoryResponse(month=month, year=year, total_worked_time="00:00", total_accounted_time="00:00", days=[])
 
-        if hasattr(session, "sync_session"):
-            user = await async_user_repository.get(session, user_id)
-        else:
-            user = user_repository.get(session, user_id)
+        user = await async_user_repository.get(session, user_id)
         if not user:
             raise ReportUserNotFoundError(user_id=user_id)
 
@@ -191,41 +169,21 @@ class ReportService:
         all_records = prefetched_records
         holidays = prefetched_holidays
         all_adjustments = prefetched_adjustments
-        
-        is_async = hasattr(db, "sync_session")
 
         if all_records is None:
-            if is_async:
-                all_records = await async_time_record_repository.get_by_range(db, user_id, start_dt, end_dt)
-            else:
-                all_records = time_record_repository.get_by_range(db, user_id, start_dt, end_dt)
-                
+            all_records = await async_time_record_repository.get_by_range(db, user_id, start_dt, end_dt)
         if holidays is None:
-            if is_async:
-                holidays = await async_holiday_repository.get_by_month(db, month, year)
-            else:
-                holidays = holiday_repository.get_by_month(db, month, year)
-                
+            holidays = await async_holiday_repository.get_by_month(db, month, year)
         if all_adjustments is None:
-            if is_async:
-                adj_stmt = select(AdjustmentRequest).where(
-                    AdjustmentRequest.user_id == user_id,
-                    AdjustmentRequest.target_date >= start_dt.date(),
-                    AdjustmentRequest.target_date <= end_dt.date(),
-                    AdjustmentRequest.deleted_at.is_(None)
-                )
-                adj_res = await db.scalars(adj_stmt)
-                all_adjustments = list(adj_res.all())
-            else:
-                all_adjustments = db.query(AdjustmentRequest).filter(
-                    AdjustmentRequest.user_id == user_id,
-                    AdjustmentRequest.target_date >= start_dt.date(),
-                    AdjustmentRequest.target_date <= end_dt.date(),
-                    AdjustmentRequest.deleted_at.is_(None)
-                ).all()
+            adj_stmt = select(AdjustmentRequest).where(
+                AdjustmentRequest.user_id == user_id,
+                AdjustmentRequest.target_date >= start_dt.date(),
+                AdjustmentRequest.target_date <= end_dt.date(),
+                AdjustmentRequest.deleted_at.is_(None)
+            )
+            all_adjustments = list((await db.scalars(adj_stmt)).all())
 
         return all_records, all_adjustments, holidays
-
 
     async def get_advanced_user_report(self, db: Any | None = None, user_id: int = 0, month: int = 0, year: int = 0,
                                  current_user: User | None = None,
@@ -235,10 +193,7 @@ class ReportService:
         session = db if db is not None else self.db
         assert session is not None
         start_date, end_date = self._get_month_range(month, year)
-        if hasattr(session, "sync_session"):
-            user = await async_user_repository.get(session, user_id)
-        else:
-            user = user_repository.get(session, user_id)
+        user = await async_user_repository.get(session, user_id)
         if not user:
             return None
 
@@ -320,19 +275,12 @@ class ReportService:
         return report
 
     async def _validate_manager_export_permission(self, session, month: int, year: int) -> None:
-        if hasattr(session, "sync_session"):
-            stmt = select(exists().where(
-                AdjustmentRequest.status == AdjustmentStatus.PENDING,
-                extract("month", AdjustmentRequest.target_date) == month,
-                extract("year", AdjustmentRequest.target_date) == year,
-            ))
-            pending_adjustments = await session.scalar(stmt)
-        else:
-            pending_adjustments = session.query(exists().where(
-                AdjustmentRequest.status == AdjustmentStatus.PENDING,
-                extract("month", AdjustmentRequest.target_date) == month,
-                extract("year", AdjustmentRequest.target_date) == year,
-            )).scalar()
+        stmt = select(exists().where(
+            AdjustmentRequest.status == AdjustmentStatus.PENDING,
+            extract("month", AdjustmentRequest.target_date) == month,
+            extract("year", AdjustmentRequest.target_date) == year,
+        ))
+        pending_adjustments = await session.scalar(stmt)
 
         if pending_adjustments:
             raise PendingAdjustmentsExistError()
@@ -347,21 +295,13 @@ class ReportService:
         if month != prev_month or year != prev_year:
             raise EmployeePreviousMonthOnlyError()
 
-        if hasattr(session, "sync_session"):
-            stmt = select(exists().where(
-                PayrollClosure.month == month,
-                PayrollClosure.year == year,
-                PayrollClosure.is_closed == True,
-                PayrollClosure.deleted_at.is_(None),
-            ))
-            payroll_closed = await session.scalar(stmt)
-        else:
-            payroll_closed = session.query(exists().where(
-                PayrollClosure.month == month,
-                PayrollClosure.year == year,
-                PayrollClosure.is_closed == True,
-                PayrollClosure.deleted_at.is_(None),
-            )).scalar()
+        stmt = select(exists().where(
+            PayrollClosure.month == month,
+            PayrollClosure.year == year,
+            PayrollClosure.is_closed == True,
+            PayrollClosure.deleted_at.is_(None),
+        ))
+        payroll_closed = await session.scalar(stmt)
 
         if not payroll_closed:
             raise PayrollNotClosedForReportError()

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from app.core.exceptions import DailySummaryRecalculationError
-from app.database.session import get_db, get_db_session
+from app.database.session import get_db_session
 
 
 def test_get_db_session_exception():
@@ -20,19 +20,6 @@ def test_get_db_session_success(mocker):
     mocker.patch("app.database.session.SessionLocal", return_value=mock_session)
     with get_db_session() as s:
         assert s == mock_session
-    mock_session.close.assert_called_once()
-
-
-def test_get_db_generator(mocker):
-    mock_session = MagicMock()
-    mocker.patch("app.database.session.SessionLocal", return_value=mock_session)
-    gen = get_db()
-    s = next(gen)
-    assert s == mock_session
-    try:
-        next(gen)
-    except StopIteration:
-        pass
     mock_session.close.assert_called_once()
 
 

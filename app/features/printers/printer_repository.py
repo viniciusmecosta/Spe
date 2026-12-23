@@ -1,26 +1,9 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 
-from app.database.repository import AsyncBaseRepository, BaseRepository
+from app.database.repository import AsyncBaseRepository
 from app.features.printers.printer_models import Printer
 from app.features.printers.printer_schemas import PrinterCreate, PrinterUpdate
-
-
-class PrinterRepository(BaseRepository[Printer, PrinterCreate, PrinterUpdate]):
-    def __init__(self):
-        super().__init__(Printer)
-
-    def get_by_id(self, db: Session, printer_id: int) -> Printer | None:
-        return super().get(db, printer_id)
-
-    def get_all(self, db: Session, skip: int = 0, limit: int = 100) -> list[Printer]:
-        stmt = select(Printer).offset(skip).limit(limit)
-        return list(db.scalars(stmt).all())
-
-    def delete(self, db: Session, printer_id: int) -> bool:
-        obj = super().remove(db, id=printer_id)
-        return obj is not None
 
 
 class AsyncPrinterRepository(AsyncBaseRepository[Printer, PrinterCreate, PrinterUpdate]):
@@ -40,5 +23,4 @@ class AsyncPrinterRepository(AsyncBaseRepository[Printer, PrinterCreate, Printer
         return obj is not None
 
 
-printer_repository = PrinterRepository()
 async_printer_repository = AsyncPrinterRepository()

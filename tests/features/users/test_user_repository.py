@@ -1,46 +1,10 @@
 import pytest
-import pytest_asyncio
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
-from app.database.base import Base
 from app.features.devices.device_models import UserBiometric
 from app.features.users.user_models import User
 from app.features.users.user_repository import AsyncUserRepository
 from app.features.users.user_schemas import UserUpdate
 from app.shared.enums import UserRole
-
-
-@pytest_asyncio.fixture
-async def async_db_session():
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    SessionClass = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
-    async with SessionClass() as session:
-        yield session
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
-
-
-@pytest_asyncio.fixture
-async def async_normal_user(async_db_session):
-    usr = User(
-        username="testuser",
-        name="Test User",
-        password_hash="hashedpass",
-        role=UserRole.EMPLOYEE,
-        is_active=True
-    )
-    async_db_session.add(usr)
-    await async_db_session.commit()
-    await async_db_session.refresh(usr, attribute_names=["biometrics"])
-    return usr
 
 
 @pytest.mark.asyncio
@@ -168,90 +132,6 @@ async def test_user_repository_methods(async_db_session, async_normal_user):
 
     await repo.update(async_db_session, db_obj=schema_user, obj_in=PlainUserUpdate())
     await repo._update_biometrics(async_db_session, schema_user, None)
-
-
-def test_sync_user_repository(db_session, normal_user):
-    from app.features.users.user_repository import user_repository
-
-    class PlainUserObj:
-        def __init__(self):
-            self.name = "Sync Plain Update"
-            self.password = "plain_pass"
-
-    user_repository.update(db_session, db_obj=normal_user, obj_in=PlainUserObj())
-    assert normal_user.name == "Sync Plain Update"
-
-    u = user_repository.get_by_username(db_session, normal_user.username)
-
-    assert u is not None
-    assert u.id == normal_user.id
-
-    u2 = user_repository.get(db_session, normal_user.id)
-    assert u2 is not None
-    assert u2.id == normal_user.id
-
-    users_asc = user_repository.get_multi(
-        db_session,
-        is_active=True,
-        role=normal_user.role,
-        search=normal_user.username[:3],
-        order_by="name",
-        order_direction="asc",
-    )
-    assert len(users_asc) >= 1
-
-    users_desc = user_repository.get_multi(
-        db_session,
-        order_by="name",
-        order_direction="desc",
-    )
-    assert len(users_desc) >= 1
-
-    up = UserUpdate(name="Sync Updated Name", password="newpassword123")
-    updated = user_repository.update(db_session, db_obj=normal_user, obj_in=up)
-    assert updated.name == "Sync Updated Name"
-
-    class BioObj:
-        def __init__(self, id, sensor_index, template_data, finger_id):
-            self.id = id
-            self.sensor_index = sensor_index
-            self.template_data = template_data
-            self.finger_id = finger_id
-
-    bio_obj = BioObj(id=None, sensor_index=991, template_data="data", finger_id=1)
-    user_repository.update(db_session, db_obj=normal_user, obj_in={"biometrics": [bio_obj]})
-    db_session.refresh(normal_user, attribute_names=["biometrics"])
-    assert len(normal_user.biometrics) == 1
-
-    bio_id = normal_user.biometrics[0].id
-    bio_obj_update = BioObj(id=bio_id, sensor_index=991, template_data="new_data", finger_id=2)
-    user_repository.update(db_session, db_obj=normal_user, obj_in={"biometrics": [bio_obj_update]})
-    db_session.refresh(normal_user, attribute_names=["biometrics"])
-    assert normal_user.biometrics[0].finger_id == 2
-
-    other_user = User(username="other_sync_test", name="Other", role=UserRole.EMPLOYEE, password_hash="hash")
-    db_session.add(other_user)
-    db_session.commit()
-    db_session.refresh(other_user)
-
-    db_session.add(UserBiometric(user_id=other_user.id, sensor_index=881))
-    db_session.commit()
-
-    with pytest.raises(ValueError, match="duplicado na mesma requisicao"):
-        user_repository.update(db_session, db_obj=normal_user, obj_in={"biometrics": [
-            {"id": None, "sensor_index": 771, "template_data": "d1", "finger_id": 1},
-            {"id": None, "sensor_index": 771, "template_data": "d2", "finger_id": 2}
-        ]})
-
-    with pytest.raises(ValueError, match="Index ja cadastrada"):
-        user_repository.update(db_session, db_obj=normal_user,
-                               obj_in={"biometrics": [
-                                   {"id": None, "sensor_index": 881, "template_data": "d", "finger_id": 1}]})
-
-    user_repository._update_biometrics(db_session, normal_user, None)
-
-    active = user_repository.get_active_employees(db_session)
-    assert isinstance(active, list)
 
 
 def test_user_pagination_cursor_conditions():

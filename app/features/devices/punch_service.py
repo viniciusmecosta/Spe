@@ -102,7 +102,7 @@ class PunchService:
             server_time, used_ntp = trusted_time_service.get_trusted_time()
             device_name = self._extract_device_name(request)
 
-            new_record = time_record_service.create_punch(
+            new_record = await time_record_service.create_punch(
                 session,
                 user_id=user.id,
                 timestamp=server_time,
@@ -110,8 +110,6 @@ class PunchService:
                 biometric_id=biometric.id,
                 device_name=device_name,
             )
-            if hasattr(new_record, "__await__"):
-                new_record = await new_record
 
             if not used_ntp:
                 await self._handle_ntp_fallback(session, new_record, user.id, request)

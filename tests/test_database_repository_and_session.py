@@ -5,8 +5,8 @@ from sqlalchemy import Column, Integer, String
 
 import pytest
 from app.database.base import Base
-from app.database.repository import BaseRepository, AsyncBaseRepository
-from app.database.session import get_db, get_async_session_context
+from app.database.repository import AsyncBaseRepository
+from app.database.session import get_async_session_context
 
 
 class DummyModel(Base):
@@ -26,61 +26,6 @@ class DummyUpdate(BaseModel):
 class PlainObj:
     def __init__(self, name: str):
         self.name = name
-
-
-def test_base_repository_sync():
-    repo = BaseRepository(DummyModel)
-    db = MagicMock()
-
-    repo.get(db, 1)
-    db.get.assert_called_with(DummyModel, 1)
-
-    repo.get_multi(db, skip=10, limit=20)
-    db.scalars.assert_called_once()
-
-    db_obj = DummyModel(id=1, name="test")
-
-    res1 = repo.create(db, obj_in={"name": "A"})
-    assert isinstance(res1, DummyModel)
-
-    res2 = repo.create(db, obj_in=DummyCreate(name="B"))
-    assert isinstance(res2, DummyModel)
-
-    res3 = repo.create(db, obj_in=PlainObj("C"))
-    assert isinstance(res3, DummyModel)
-
-    repo.update(db, db_obj=db_obj, obj_in={"name": "New"})
-    assert db_obj.name == "New"
-
-    repo.update(db, db_obj=db_obj, obj_in=DummyUpdate(name="Newer"))
-    assert db_obj.name == "Newer"
-
-    repo.update(db, db_obj=db_obj, obj_in=PlainObj("Newest"))
-    assert db_obj.name == "Newest"
-
-    db.get.return_value = db_obj
-    removed = repo.remove(db, id=1)
-    assert removed == db_obj
-    db.delete.assert_called_with(db_obj)
-
-    db.scalar.return_value = 5
-    assert repo.count(db) == 5
-
-
-@pytest.mark.asyncio
-async def test_base_repository_async_create():
-    repo = BaseRepository(DummyModel)
-    db = AsyncMock()
-    db.info = {}
-    db.add = MagicMock()
-    res1 = await repo.async_create(db, obj_in={"name": "A"})
-    assert isinstance(res1, DummyModel)
-
-    res2 = await repo.async_create(db, obj_in=DummyCreate(name="B"))
-    assert isinstance(res2, DummyModel)
-
-    res3 = await repo.async_create(db, obj_in=PlainObj("C"))
-    assert isinstance(res3, DummyModel)
 
 
 @pytest.mark.asyncio
@@ -126,19 +71,6 @@ async def test_async_base_repository():
     db.scalar.return_value = 10
     cnt = await repo.count(db)
     assert cnt == 10
-
-
-def test_get_db_session_generator():
-    mock_session = MagicMock()
-    with patch("app.database.session.SessionLocal", return_value=mock_session):
-        gen = get_db()
-        s = next(gen)
-        assert s == mock_session
-        try:
-            next(gen)
-        except StopIteration:
-            pass
-        mock_session.close.assert_called_once()
 
 
 @pytest.mark.asyncio

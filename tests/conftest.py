@@ -1,7 +1,9 @@
 import pytest
+import pytest_asyncio
 from datetime import datetime
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
@@ -68,66 +70,27 @@ def prevent_real_email_sending(monkeypatch, request, async_db_mock, db_session_m
 
 @pytest.fixture
 def db_session_mock():
-    session = MagicMock(spec=Session)
+    """AsyncSession simulada: consultas devolvem session.rows, ou rows_by_model[modelo] quando informado."""
+    session = MagicMock(spec=AsyncSession)
     session.info = {}
+    session.rows = []
+    session.rows_by_model = {}
 
-    class QueryMock:
-        def __init__(self, items=None):
-            self.items = items or []
+    def rows_for(statement):
+        if not session.rows_by_model:
+            return session.rows
+        return session.rows_by_model.get(statement.column_descriptions[0]["entity"], [])
 
-        def filter(self, *args, **kwargs):
-            return self
+    def result(statement, *args, **kwargs):
+        found = MagicMock()
+        found.all.side_effect = lambda: rows_for(statement)
+        found.first.side_effect = lambda: next(iter(rows_for(statement)), None)
+        found.scalars.return_value = found
+        return found
 
-        def order_by(self, *args, **kwargs):
-            return self
-
-        def options(self, *args, **kwargs):
-            return self
-
-        def join(self, *args, **kwargs):
-            return self
-
-        def outerjoin(self, *args, **kwargs):
-            return self
-
-        def offset(self, *args, **kwargs):
-            return self
-
-        def limit(self, *args, **kwargs):
-            return self
-
-        def distinct(self, *args, **kwargs):
-            return self
-
-        def group_by(self, *args, **kwargs):
-            return self
-
-        def first(self):
-            return self.items[0] if self.items else None
-
-        def all(self):
-            return self.items
-
-        def exists(self):
-            return self
-
-        def scalar(self):
-            return self.items[0] if self.items else None
-
-        def delete(self, *args, **kwargs):
-            return len(self.items)
-
-    qm = QueryMock()
-    session.query.return_value = qm
-
-    scalars_mock = MagicMock()
-    scalars_mock.all.side_effect = lambda: qm.all()
-    scalars_mock.first.side_effect = lambda: qm.first()
-    session.scalars.return_value = scalars_mock
-
-    session.scalar.side_effect = lambda *args, **kwargs: qm.scalar()
-    session.execute.return_value.scalars.return_value = scalars_mock
-    session.execute.return_value.scalar.side_effect = lambda *args, **kwargs: qm.scalar()
+    session.scalars.side_effect = result
+    session.execute.side_effect = result
+    session.scalar.side_effect = lambda statement, *args, **kwargs: next(iter(rows_for(statement)), None)
     return session
 
 
@@ -145,6 +108,7 @@ def async_db_mock():
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
     session.add = MagicMock()
+    session.run_sync = AsyncMock()
     return session
 
 
@@ -179,6 +143,38 @@ def db_session():
         session.close()
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def async_db_session():
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    SessionClass = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with SessionClass() as session:
+        yield session
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def async_normal_user(async_db_session):
+    usr = User(
+        username="testuser",
+        name="Test User",
+        password_hash="hashedpass",
+        role=UserRole.EMPLOYEE,
+        is_active=True
+    )
+    async_db_session.add(usr)
+    await async_db_session.commit()
+    await async_db_session.refresh(usr, attribute_names=["biometrics"])
+    return usr
 
 
 @pytest.fixture

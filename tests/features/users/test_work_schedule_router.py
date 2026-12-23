@@ -44,7 +44,6 @@ def client(mock_manager_user: User) -> TestClient:
     app.dependency_overrides[deps.get_current_active_user] = lambda: mock_manager_user
     app.dependency_overrides[deps.get_current_manager] = lambda: mock_manager_user
     app.dependency_overrides[deps.get_current_maintainer] = lambda: mock_manager_user
-    app.dependency_overrides[deps.get_db] = lambda: MagicMock()
     app.dependency_overrides[deps.get_async_db] = override_get_async_db
 
     test_client = TestClient(app)

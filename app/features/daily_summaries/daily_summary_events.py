@@ -357,7 +357,3 @@ def register_daily_summary_events() -> None:
     ):
         if not event.contains(Session, name, listener):
             event.listen(Session, name, listener)
-
-
-register_change_tracking = register_daily_summary_events
-register_daily_summary_dispatch = register_daily_summary_events

@@ -60,7 +60,7 @@ async def test_approved_waivers_accumulate_and_recalculate_excess(api, pg_sessio
             AdjustmentRequest.status == AdjustmentStatus.PENDING, AdjustmentRequest.deleted_at.is_(None),
         ))
         assert excess.amount_hours == 0.5
-        await daily_excess_service.evaluate_user_day_async(session, user_id, date.fromisoformat(day))
+        await session.run_sync(daily_excess_service.evaluate_user_day_sync, user_id, date.fromisoformat(day))
         await session.flush()
         recalculated = await session.scalar(select(AdjustmentRequest).where(
             AdjustmentRequest.user_id == user_id, AdjustmentRequest.adjustment_type == AdjustmentType.DAILY_EXCESS,

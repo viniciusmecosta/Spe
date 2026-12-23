@@ -1,5 +1,4 @@
 import asyncio
-import inspect
 import logging
 import os
 import pathlib
@@ -13,7 +12,6 @@ from fastapi import BackgroundTasks, Depends
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database.errors import constraint_name
@@ -36,7 +34,6 @@ from app.features.payroll.payroll_models import PayrollClosure
 from app.features.payroll.payroll_repository import (
     AsyncPayrollRepository,
     async_payroll_repository,
-    payroll_repository,
 )
 from app.features.payroll.payroll_schemas import (
     PayrollCloseTransition,
@@ -236,8 +233,7 @@ class PayrollService:
                 f"Não é possível fechar a folha do mês atual ou de meses futuros ({month:02d}/{year}). Apenas meses anteriores podem ser fechados."
             )
 
-        if isinstance(session, AsyncSession):
-            await session.run_sync(lambda db: lock_payroll_periods(db, {(year, month)}, exclusive=True))
+        await session.run_sync(lambda db: lock_payroll_periods(db, {(year, month)}, exclusive=True))
         existing = await self.repo.get_by_month(session, month, year)
         if existing:
             raise PayrollAlreadyClosedError(
@@ -247,8 +243,7 @@ class PayrollService:
             raise PayrollPendingAdjustmentsError()
 
         try:
-            res = excel_service.generate_excel_report(session, month, year, None, current_user)
-            attachment = await res if inspect.isawaitable(res) else res
+            attachment = await excel_service.generate_excel_report(session, month, year, None, current_user)
 
             reports_dir = os.path.join(settings.UPLOAD_DIR, "reports")
             os.makedirs(reports_dir, exist_ok=True)
@@ -311,8 +306,7 @@ class PayrollService:
         if current_user.role != UserRole.MAINTAINER:
             raise PayrollPermissionError("Acesso negado: Apenas mantenedores reabrem folhas.")
 
-        if isinstance(session, AsyncSession):
-            await session.run_sync(lambda db: lock_payroll_periods(db, {(year, month)}, exclusive=True))
+        await session.run_sync(lambda db: lock_payroll_periods(db, {(year, month)}, exclusive=True))
         existing = await self.repo.get_by_month(session, month, year)
         if not existing:
             raise PayrollNotClosedError(
@@ -330,16 +324,6 @@ class PayrollService:
 
         await self._queue_notification(session, 'Reabertura', current_user, existing, month, year)
         return {"status": "success", "message": f"Folha de ponto de {month:02d}/{year} reaberta com sucesso."}
-
-    def validate_period_open(self, db: Session | None = None, target_date: date | None = None):
-        session = db if db is not None else self.db
-        assert session is not None
-        assert target_date is not None
-        closure = payroll_repository.get_by_month(session, target_date.month, target_date.year)
-        if closure:
-            raise PayrollPeriodClosedError(
-                f"A folha de ponto {target_date.month:02d}/{target_date.year} já está fechada."
-            )
 
     async def async_validate_period_open(self, db: Any = None, target_date: date | None = None):
         session = db if db is not None else self.db

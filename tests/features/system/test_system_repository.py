@@ -5,12 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from app.features.system.system_models import AuditLog, RoutineLog, get_local_time, get_local_time_naive, \
     normalize_datetime
-from app.features.system.system_repository import (
-    AsyncAuditRepository,
-    AsyncRoutineLogRepository,
-    AuditRepository,
-    RoutineLogRepository,
-)
+from app.features.system.system_repository import AsyncAuditRepository, AsyncRoutineLogRepository
 from app.features.system.system_schemas import AuditLogCreate
 
 
@@ -25,35 +20,35 @@ def test_system_models_normalize_postgresql_datetimes():
     assert normalize_datetime(datetime(2026, 1, 1, tzinfo=ZoneInfo("UTC"))).tzinfo is not None
 
 
-def test_audit_repository(db_session, normal_user):
-    repo = AuditRepository()
+async def test_audit_repository(async_db_session, async_normal_user):
+    repo = AsyncAuditRepository()
 
-    created = repo.create(
-        db_session,
+    created = await repo.create(
+        async_db_session,
         obj_in=AuditLogCreate(
-            user_id=normal_user.id,
+            user_id=async_normal_user.id,
             action="CREATE",
             entity="User",
-            entity_id=normal_user.id,
+            entity_id=async_normal_user.id,
             old_data=None,
             new_data={"name": "Test"}
         )
     )
     assert created.id is not None
 
-    logs = repo.get_logs(db_session, action="CREATE", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+    logs = await repo.get_logs(async_db_session, action="CREATE", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
                          order_by="asc")
     assert len(logs) >= 1
 
-    logs_desc = repo.get_logs(db_session, order_by="desc")
+    logs_desc = await repo.get_logs(async_db_session, order_by="desc")
     assert isinstance(logs_desc, list)
 
 
-def test_routine_log_repository(db_session):
-    repo = RoutineLogRepository()
+async def test_routine_log_repository(async_db_session):
+    repo = AsyncRoutineLogRepository()
 
-    logged = repo.log_execution(
-        db_session,
+    logged = await repo.log_execution(
+        async_db_session,
         routine_type="SYNC",
         status="SUCCESS",
         target_date=date(2026, 1, 1),
@@ -62,35 +57,35 @@ def test_routine_log_repository(db_session):
     assert logged.id is not None
     assert logged.routine_type == "SYNC"
 
-    has_run = repo.has_routine_run_for_target_date(
-        db_session,
+    has_run = await repo.has_routine_run_for_target_date(
+        async_db_session,
         routine_type="SYNC",
         target_date=date(2026, 1, 1),
         status="SUCCESS"
     )
     assert has_run is True
 
-    has_run_other = repo.has_routine_run_for_target_date(
-        db_session,
+    has_run_other = await repo.has_routine_run_for_target_date(
+        async_db_session,
         routine_type="SYNC",
         target_date=date(2026, 1, 2),
         status="SUCCESS"
     )
     assert has_run_other is False
 
-    has_hourly = repo.has_hourly_routine_run(
-        db_session,
+    has_hourly = await repo.has_hourly_routine_run(
+        async_db_session,
         routine_type="SYNC",
         since_time=datetime(2020, 1, 1),
         status="SUCCESS"
     )
     assert has_hourly is True
 
-    last_date = repo.get_last_successful_target_date(db_session, "SYNC")
+    last_date = await repo.get_last_successful_target_date(async_db_session, "SYNC")
     assert last_date == date(2026, 1, 1)
 
-    logs = repo.get_logs(
-        db_session,
+    logs = await repo.get_logs(
+        async_db_session,
         routine_type="SYNC",
         status="SUCCESS",
         start_date=date(2026, 1, 1),
@@ -100,13 +95,14 @@ def test_routine_log_repository(db_session):
     assert isinstance(logs, list)
     assert len(logs) >= 1
 
-    logs_desc = repo.get_logs(
-        db_session,
+    logs_desc = await repo.get_logs(
+        async_db_session,
         order_by="desc"
     )
     assert isinstance(logs_desc, list)
 
-    del_count = repo.delete_older_than(db_session, datetime(2099, 1, 1))
+    async_db_session.expunge_all()
+    del_count = await repo.delete_older_than(async_db_session, datetime(2099, 1, 1))
     assert del_count >= 1
 
 
@@ -177,56 +173,3 @@ async def test_async_routine_log_repository(async_db_mock):
     async_db_mock.execute.return_value = del_res
     deleted = await repo.delete_older_than(async_db_mock, datetime(2026, 1, 1))
     assert deleted == 3
-
-
-def test_routine_log_repository_db_variants():
-    repo = RoutineLogRepository()
-
-    mock_db_scalars = MagicMock(spec=["scalars", "scalar"])
-    mock_db_scalars.scalar.return_value = True
-    assert repo.has_routine_run_for_target_date(mock_db_scalars, "SYNC", date(2026, 1, 1)) is True
-    assert repo.has_hourly_routine_run(mock_db_scalars, "SYNC", datetime(2026, 1, 1)) is True
-
-    mock_db_scalars.scalar.return_value = date(2026, 1, 1)
-    assert repo.get_last_successful_target_date(mock_db_scalars, "SYNC") == date(2026, 1, 1)
-
-    mock_db_query = MagicMock(spec=["query"])
-    query_mock = MagicMock()
-    query_mock.filter.return_value = query_mock
-    query_mock.order_by.return_value = query_mock
-    query_mock.offset.return_value = query_mock
-    query_mock.limit.return_value = query_mock
-    query_mock.all.return_value = ["log"]
-    mock_db_query.query.return_value = query_mock
-
-    logs_asc = repo.get_logs(
-        mock_db_query,
-        routine_type="SYNC",
-        status="SUCCESS",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 12, 31),
-        order_by="asc",
-    )
-    assert logs_asc == ["log"]
-
-    logs_desc = repo.get_logs(
-        mock_db_query,
-        order_by="desc",
-    )
-    assert logs_desc == ["log"]
-
-    audit_repo = AuditRepository()
-    audit_asc = audit_repo.get_logs(
-        mock_db_query,
-        action="CREATE",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 12, 31),
-        order_by="asc",
-    )
-    assert audit_asc == ["log"]
-
-    audit_desc = audit_repo.get_logs(
-        mock_db_query,
-        order_by="desc",
-    )
-    assert audit_desc == ["log"]
